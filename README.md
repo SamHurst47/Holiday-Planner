@@ -1,6 +1,6 @@
 # Holiday Planner
 
-Plan holidays day by day, save accommodation details and share itineraries by email. The planner runs locally on your Mac and saves trips to a local SQLite database.
+Plan door-to-door trips, keep booking details together and share itineraries by email. The planner runs locally on your Mac and saves trips to a local SQLite database.
 
 ## Run on macOS
 
@@ -18,12 +18,21 @@ If `python3` is missing, install [Python for macOS](https://www.python.org/downl
 
 Keep Terminal open while you use the planner. Press **Control+C** to stop it.
 
-## Build an itinerary
+## Trips and cover photos
 
-- Use **New trip** to set the destination and dates. **Add plan** adds day-by-day activities and journeys.
-- **Add stay** records the name, address, check-in and check-out, and optional map coordinates. The saved address is readable offline. **Open map** needs internet.
-- **Add flight** records the flight number, airline, departure and arrival airports, and the local date and time at each airport. Enter the actual arrival date for overnight flights or flights crossing the International Date Line.
-- Destination, location and airport fields suggest common places offline and remember locations from saved trips. Suggestions use a limited built-in list of cities, regions and airports plus country names. You can type any place, region or country yourself.
+The home page shows a card for each trip. Click **New trip** to add one or select a card to open its itinerary. Use **All trips** to return to the gallery.
+
+In **New trip** or **Edit trip**, enter a destination and use **Find a photo on Google Images**. Pick an image you can use. Paste its direct image address for an online cover, or download the image and choose it as a file so the cover is saved locally and works offline. Photos chosen as files are resized before saving.
+
+## Build a door-to-door itinerary
+
+- The timeline starts at home. In **Edit trip**, you can set a private home location, a departure time and an optional return-home stage.
+- Use **Add stage** for driving, trains, coaches, taxis, ferries, walks, parking, airport or station stops and activities. Set a start and optional arrival time, with places for each end of a journey. Add as many legs or connections as you need.
+- **Add flight** records the flight number, airline, airports and the local date and time at each airport. Enter the actual arrival date for overnight flights and flights crossing the International Date Line. The timeline sorts local calendar dates and times.
+- **Add stay** adds accommodation, a map link and check-in and check-out times. Dated check-ins and check-outs appear in the timeline.
+- Stages, flights and stays have a private booking reference and a place to paste confirmation text. Expand **Booking details** to see them, or edit the stage to make changes. These fields and the private home location are excluded from shared exports. Use the separate shared notes field for information recipients should see.
+
+Existing trips, activities, flight entries and accommodation continue to open in the new layout.
 
 ## Import accommodation
 
