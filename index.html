@@ -18,6 +18,8 @@
 .booking-private summary{cursor:pointer;font-size:.9rem}.cover-field{border:1px solid var(--line);border-radius:8px;margin:0;padding:10px;display:grid;gap:8px;min-width:0}
 @media(max-width:500px){.heading{align-items:flex-start;flex-direction:column}.heading .actions{justify-content:flex-start}.pair{grid-template-columns:1fr}}
 @media print{.booking-private,.capture-panel,#gallery{display:none!important}.timeline{border:0;padding-left:0}.timeline .item::before{display:none}}
+.print-map-only{display:none}
+@media print{.local-map-only{display:none!important}.print-map-only{display:inline}}
 </style>
 <header><div class="wrap"><span class="brand">Holiday Planner</span><small>Local workspace</small></div></header>
 <main class="wrap">
@@ -195,9 +197,47 @@ const travelTypes = ["Drive", "Train", "Bus or coach", "Taxi or rideshare",
 const stageTypes = ["Activity", ...travelTypes, "Other"];
 const locationLine = (from, to) => from && to ? from + " → " + to : from || to || "";
 
-function journeyStages(trip) {
+const mapModes = {
+  Drive:"driving", "Taxi or rideshare":"driving", Parking:"driving",
+  Train:"transit", "Bus or coach":"transit", Walk:"walking", Ferry:"transit",
+};
+const addressFields = [["Street", "Street address"], ["Town", "Town or city"],
+  ["Region", "County, state or region"], ["Postcode", "Postcode or ZIP"], ["Country", "Country"]];
+function routeAddress(record, prefix) {
+  return addressFields.map(([key]) => record[prefix + key]).filter(Boolean).join(", ");
+}
+function groundMap(plan, privateAddresses) {
+  const from = (privateAddresses && routeAddress(plan, "from")) || plan.origin;
+  const to = (privateAddresses && routeAddress(plan, "to")) || plan.arrivalPlace;
+  if (!from || !to) return "";
+  const params = new URLSearchParams({api:"1", origin:from, destination:to});
+  if (Object.hasOwn(mapModes, plan.stageType)) params.set("travelmode", mapModes[plan.stageType]);
+  return "https://www.google.com/maps/dir/?" + params;
+}
+function groundMapLinks(plan, editable) {
+  const shared = groundMap(plan, false);
+  const local = editable ? groundMap(plan, true) : shared;
+  return local === shared ? [[shared, "Open route map"]] : [
+    [local, "Open route map", "local-map-only"],
+    [shared, "Open route map", "print-map-only"],
+  ];
+}
+function airportCode(value) {
+  return value?.trim().match(/^\(?([a-z]{3})\)?$/i)?.[1].toUpperCase() ||
+    value?.match(/\(([A-Z]{3})\)/)?.[1] || "";
+}
+function flightMap(flight) {
+  const from = airportCode(flight.airportFrom);
+  const to = airportCode(flight.airportTo);
+  return from && to ? "https://www.gcmap.com/mapui?P=" + from + "-" + to : "";
+}
+function flightClock(time, zone) {
+  return [time, zone].filter(Boolean).join(" ");
+}
+function journeyStages(trip, editable = false) {
   const stages = trip.plans.map(plan => ({
     ...plan, kind: "plan", label: plan.stageType || "Activity",
+    links: groundMapLinks(plan, editable),
     lines: [locationLine(plan.origin, plan.arrivalPlace), plan.location,
       plan.arrivalDate || plan.arrivalTime
         ? ["Arrive", date(plan.arrivalDate), plan.arrivalTime].filter(Boolean).join(" · ") : ""],
@@ -209,12 +249,20 @@ function journeyStages(trip) {
     }
   }
   for (const flight of trip.flights || []) {
-    stages.push({...flight, kind: "flight", label: "Flight",
+    const links = [[flightMap(flight), "Open flight map"]];
+    if (editable) links.push([flightyLink(flight.updatesUrl), "Flighty updates", "local-map-only"]);
+    stages.push({...flight, kind: "flight", label: "Flight", links,
       lines: [locationLine(flight.airportFrom, flight.airportTo), flight.airline,
-        ["Arrive", date(flight.arrivalDate), flight.arrivalTime, "Local times"].filter(Boolean).join(" · ")]});
+        flight.departureZone ? "Depart · " + flightClock(flight.time, flight.departureZone) : "",
+        ["Arrive", date(flight.arrivalDate), flightClock(flight.arrivalTime, flight.arrivalZone)].filter(Boolean).join(" · "),
+        flight.duration ? "Flight length · " + flight.duration : "",
+        flight.departureStatus ? "Departure status when imported · " + flight.departureStatus : "",
+        flight.arrivalStatus ? "Arrival status when imported · " + flight.arrivalStatus : "",
+        flight.terminal ? "Arrival terminal · " + flight.terminal : "",
+        flight.gate ? "Arrival gate · " + flight.gate : ""]});
     if (flight.arrivalDate) {
       stages.push({kind:"arrival", label:"Flight arrival", name:flight.name, date:flight.arrivalDate,
-        time:flight.arrivalTime, lines:[flight.airportTo, "Local time"]});
+        time:flight.arrivalTime, lines:[flight.airportTo, flight.arrivalZone || "Local time"]});
     }
   }
   for (const stay of trip.stays) {
@@ -247,9 +295,19 @@ function privateDetails(stage) {
     '<p>' + escape(stage.bookingNotes || stage.homePlace) + '</p></details>';
 }
 
+function privateRouteDetails(stage) {
+  if (stage.kind !== "plan") return "";
+  const from = routeAddress(stage, "from");
+  const to = routeAddress(stage, "to");
+  if (!from && !to) return "";
+  return '<details class="booking-private"><summary>Route addresses</summary>' +
+    (from ? '<p>From · ' + escape(from) + '</p>' : "") +
+    (to ? '<p>To · ' + escape(to) + '</p>' : "") + '</details>';
+}
+
 function itinerary(trip, editable) {
   let lastDay;
-  return journeyStages(trip).map(stage => {
+  return journeyStages(trip, editable).map(stage => {
     const day = stage.date || "";
     const group = day || (stage.kind === "home" ? stage.label : "unscheduled");
     const addHeading = lastDay !== group;
@@ -258,13 +316,13 @@ function itinerary(trip, editable) {
       ? '<h3 class="date">' + (day ? date(day) : stage.label === "Start" ? "Trip start" :
         stage.label === "Finish" ? "Trip finish" : "Unscheduled") + '</h3>'
       : "";
-    const links = (stage.links || []).filter(([url]) => url).map(([url, label]) =>
-      '<a target="_blank" rel="noopener noreferrer" href="' + escape(url) + '">' + label + '</a>').join("");
+    const links = (stage.links || []).filter(([url]) => url).map(([url, label, className]) =>
+      '<a class="' + escape(className) + '" target="_blank" rel="noopener noreferrer" href="' + escape(url) + '">' + label + '</a>').join("");
     const edit = ["plan", "stay", "flight"].includes(stage.kind) ? editButton(stage.kind, stage.id, editable) : "";
     return heading + '<article class="item"><p class="stage-meta">' +
       escape([stage.label, stage.time].filter(Boolean).join(" · ")) + '</p><h3>' +
       escape(stage.name) + '</h3><p>' + escape(stage.lines.filter(Boolean).join("\n")) +
-      '</p><p class="muted">' + escape(stage.notes) + '</p>' + (editable ? privateDetails(stage) : "") +
+      '</p><p class="muted">' + escape(stage.notes) + '</p>' + (editable ? privateDetails(stage) + privateRouteDetails(stage) : "") +
       ((links || edit) ? '<div class="actions">' + links + edit + '</div>' : "") + '</article>';
   }).join("");
 }
@@ -413,6 +471,7 @@ function openEditor(kind, id, capture = null, category = "") {
       : '<label>' + (category === "travel" ? "Travel mode" : "Stage type") + '<select name="stageType">' +
         types.map(value => '<option' + (value === type ? " selected" : "") + '>' + value + '</option>').join("") + '</select></label>';
     const route = '<div class="pair">' + field("origin", "From", item.origin) + field("arrivalPlace", "To", item.arrivalPlace) + '</div>' +
+      routeAddressEditor(item) +
       '<div class="pair">' + field("arrivalDate", "Arrival date", item.arrivalDate, "date") +
       field("arrivalTime", "Arrival time", item.arrivalTime, "time") + '</div>';
     $("fields").innerHTML = typeField + name + '<div class="pair">' +
@@ -423,13 +482,27 @@ function openEditor(kind, id, capture = null, category = "") {
       notes + booking;
   }
   if (kind === "flight") $("fields").innerHTML =
+    '<details class="cover-field"><summary>Paste a Flighty export</summary>' +
+    '<label>Flighty share text<textarea id="flightyText"></textarea></label>' +
+    '<button type="button" data-action="apply-flighty" class="quiet">Use flight details</button>' +
+    '<p id="flightyStatus" class="import-note" role="status"></p></details>' +
     field("name", "Flight number", item.name, "text", true) + field("airline", "Airline", item.airline) +
     field("airportFrom", "Departure airport", item.airportFrom, "text", true) +
     '<div class="pair">' + field("date", "Departure date", item.date || trip.start, "date", true) +
     field("time", "Departure local time", item.time, "time", true) + '</div>' +
     field("airportTo", "Arrival airport", item.airportTo, "text", true) +
     '<div class="pair">' + field("arrivalDate", "Arrival date", item.arrivalDate, "date", true) +
-    field("arrivalTime", "Arrival local time", item.arrivalTime, "time", true) + '</div>' + notes + booking;
+    field("arrivalTime", "Arrival local time", item.arrivalTime, "time", true) + '</div>' +
+    '<details class="cover-field"' + (item.duration || item.departureZone || item.arrivalZone || item.updatesUrl ? " open" : "") +
+    '><summary>Flight details (optional)</summary><div class="pair">' +
+    field("departureZone", "Departure time zone", item.departureZone) +
+    field("arrivalZone", "Arrival time zone", item.arrivalZone) + '</div>' +
+    '<div class="pair">' + field("terminal", "Arrival terminal", item.terminal) +
+    field("gate", "Arrival gate", item.gate) + '</div>' +
+    field("duration", "Flight length", item.duration) + '<div class="pair">' +
+    field("departureStatus", "Departure status when imported", item.departureStatus) +
+    field("arrivalStatus", "Arrival status when imported", item.arrivalStatus) + '</div>' +
+    field("updatesUrl", "Flighty updates link (private)", item.updatesUrl, "url") + '</details>' + notes + booking;
   if (kind === "stay") $("fields").innerHTML =
     (capture?.source === "booking" ? bookingTarget(trip, id) : "") +
     field("url", "Public listing URL", item.url, "url") +
@@ -484,6 +557,99 @@ function bookingTarget(trip, id) {
     escape([stay.name, stay.start].filter(Boolean).join(" · ")) + '</option>').join("");
   return '<label>Save booking details to<select id="bookingTarget">' +
     '<option value="">New stay</option>' + options + '</select></label>';
+}
+function routeAddressEditor(item) {
+  const address = (prefix, label) => '<fieldset class="cover-field"><legend>' + label + '</legend>' +
+    addressFields.map(([key, title]) => field(prefix + key, title, item[prefix + key])).join("") + '</fieldset>';
+  return '<details class="cover-field"' + (routeAddress(item, "from") || routeAddress(item, "to") ? " open" : "") +
+    '><summary>Exact route addresses (private)</summary><p class="import-note">Use full addresses to improve route directions. Shared maps use the From and To names.</p>' +
+    '<div class="pair">' + address("from", "From address") + address("to", "To address") + '</div></details>';
+}
+function flightyLink(value) {
+  try {
+    const url = new URL(value);
+    return url.origin === "https://live.flighty.app" && !url.username && !url.password ? url.href : "";
+  } catch { return ""; }
+}
+function flightDate(value) {
+  const date = new Date(value + "T00:00:00Z");
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value ? value : "";
+}
+function readFlightyDate(value) {
+  const parts = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return flightDate(parts ? parts[3] + "-" + parts[2].padStart(2, "0") + "-" + parts[1].padStart(2, "0") : value);
+}
+const clockMinutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+function zoneOffset(zone) {
+  const known = {UTC:0, GMT:0, BST:60, CET:60, CEST:120, EET:120, EEST:180};
+  if (Object.hasOwn(known, zone)) return known[zone];
+  const offset = zone.match(/^(?:UTC|GMT)?([+-])(\d{1,2}):?([0-5]\d)?$/);
+  if (!offset || Number(offset[2]) > 14) return null;
+  return (offset[1] === "-" ? -1 : 1) * (60 * Number(offset[2]) + Number(offset[3] || 0));
+}
+function flightyAirport(code) {
+  return airports.find(value => airportCode(value) === code) || code;
+}
+function parseFlighty(text) {
+  const lines = text.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const header = (lines[0] || "").match(/^(.+?)\s+([A-Z0-9]{0,3}\d{2,5}[A-Z]?)\s+on\s+(\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2})$/i);
+  if (!header) return null;
+  const departureDate = readFlightyDate(header[3]);
+  if (!departureDate) return null;
+  const endpoint = line => {
+    const match = (line || "").match(/^[↗↘]\uFE0F?\s*([01]?\d|2[0-3]):([0-5]\d)\s+([A-Z]{2,5}(?:[+-]\d{1,2}(?::?[0-5]\d)?)?|[+-]\d{2}:?[0-5]\d)\s+([A-Z]{3})\b(.*)$/i);
+    return match ? {time:match[1].padStart(2, "0") + ":" + match[2], zone:match[3].toUpperCase(),
+      code:match[4].toUpperCase(), extra:match[5],
+      status:match[5].match(/\(([A-Z][^()]{0,50})\)/i)?.[1] || ""} : null;
+  };
+  const departure = endpoint(lines.find(line => line.startsWith("↗")));
+  const arrival = endpoint(lines.find(line => line.startsWith("↘")));
+  if (!departure || !arrival) return null;
+  const duration = lines.find(line => /^flight length\b/i.test(line))?.replace(/^flight length\s*:?\s*/i, "") || "";
+  const hours = duration.match(/(\d+)\s*(?:hours?|hrs?|h)\b/i)?.[1];
+  const minutes = duration.match(/(\d+)\s*(?:minutes?|mins?|m)\b/i)?.[1];
+  const durationMinutes = hours || minutes ? Number(hours || 0) * 60 + Number(minutes || 0) : null;
+  const arrivalDateText = arrival.extra.match(/\b(\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2})\b/)?.[1];
+  const dayOffset = arrival.extra.match(/(?:^|[ (\s])([+-]\d{1,2})(?=$|[ )\s])/);
+  let days = dayOffset ? Number(dayOffset[1]) : null;
+  if (days === null && durationMinutes !== null) {
+    const startOffset = zoneOffset(departure.zone);
+    const endOffset = zoneOffset(arrival.zone);
+    if (startOffset !== null && endOffset !== null) {
+      const actualMinutes = clockMinutes(departure.time) + durationMinutes + endOffset - startOffset;
+      const difference = actualMinutes - clockMinutes(arrival.time);
+      if (difference % 1440 === 0) days = difference / 1440;
+    }
+  }
+  let arrivalDate = arrivalDateText ? readFlightyDate(arrivalDateText) : "";
+  if (!arrivalDate && days !== null && Math.abs(days) <= 7) {
+    const shifted = new Date(departureDate + "T00:00:00Z");
+    shifted.setUTCDate(shifted.getUTCDate() + days);
+    arrivalDate = shifted.toISOString().slice(0, 10);
+  }
+  const terminalLine = lines.find(line => /^arriving at terminal\b/i.test(line)) || "";
+  const terminal = terminalLine.match(/^arriving at terminal\s+(.+?)(?:\s*[•·]|$)/i)?.[1]?.trim() || "";
+  const gate = terminalLine.match(/[•·]\s*gate\s+(.+?)(?:\s+at\s+|$)/i)?.[1]?.trim() || "";
+  const updatesUrl = flightyLink(lines.find(line => /^updates:/i.test(line))?.replace(/^updates:\s*/i, ""));
+  return {name:header[2].toUpperCase(), airline:header[1], date:departureDate,
+    time:departure.time, airportFrom:flightyAirport(departure.code), departureZone:departure.zone,
+    airportTo:flightyAirport(arrival.code), arrivalZone:arrival.zone, arrivalDate, arrivalTime:arrival.time,
+    departureStatus:departure.status, arrivalStatus:arrival.status, duration, terminal:/^[-–—]+$/.test(terminal) ? "" : terminal, gate:/^[-–—]+$/.test(gate) ? "" : gate, updatesUrl};
+}
+function applyFlighty() {
+  const status = $("flightyStatus");
+  const imported = parseFlighty($("flightyText").value);
+  if (!imported) {
+    status.textContent = "Could not read the flight. Paste the full share text, including both airport and time lines.";
+    return;
+  }
+  const fields = $("form").elements;
+  for (const [key, value] of Object.entries(imported)) {
+    fields[key].value = value;
+  }
+  status.textContent = imported.arrivalDate ? "Flight details filled in. Check them before saving."
+    : "Flight details filled in. Check and enter the local arrival date before saving.";
 }
 function coverFields(trip) {
   return '<fieldset class="cover-field"><legend>Trip cover photo</legend>' +
@@ -679,6 +845,7 @@ document.addEventListener("click", event => {
   if (action === "close" && !saving) $("editor").close();
   if (action === "import") importStay(button);
   if (action === "apply-listing") applyListing();
+  if (action === "apply-flighty") applyFlighty();
   if (action === "review-capture") reviewCapture();
   if (action === "dismiss-capture") {
     capturedStay = null;
