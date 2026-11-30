@@ -36,6 +36,18 @@ Eldá Guesthouse
 Helluhraun 9, 660 Myvatn, Iceland
 ```
 
+## Capture an open listing in Chrome on your Mac
+
+The included Chrome extension reads the open listing and opens **Add stay** in Holiday Planner with the details filled in. It runs when you click its toolbar button and uses the page Chrome has already loaded.
+
+1. In Chrome, open `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and select the `extension` folder from this repository. Use Chrome’s Extensions menu to pin **Holiday Planner – Capture stay** to the toolbar.
+3. Start the planner with `python3 server.py` at its default address, `http://127.0.0.1:8765`.
+4. Open a property listing, wait for the name and address to appear, then click the extension icon once.
+5. Check the trip, name and address, then click **Save**. To pick another trip, close the form, select the intended trip and click **Review stay**.
+
+The extension copies the property link without its query parameters, plus the name, address and coordinates where available. Some providers only publish an approximate location. If the extension shows **!**, hover over its icon for details. This extension is for Chrome. On Safari, use **Paste listing details**.
+
 ## Share an itinerary
 
 - **Email itinerary** opens a draft in your default email app. For longer itineraries, attach the HTML file the planner downloads.

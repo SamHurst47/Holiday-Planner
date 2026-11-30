@@ -6,12 +6,21 @@
 <style>
 :root{color-scheme:light;--paper:#f5f2e9;--ink:#16332c;--muted:#50645b;--line:#d6ded3;--white:#fffdf8;--accent:#ceebad}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header{background:#173a32;color:#fffdf8}header .wrap{display:flex;justify-content:space-between;align-items:center;padding-block:18px;gap:12px}.brand{font-weight:750;letter-spacing:.02em}.wrap{max-width:1080px;margin:auto;padding-inline:24px}.hero{padding-block:46px 30px}h1,h2,h3,p{margin:0}h1,h2{font-family:Georgia,serif;font-weight:500}h1{font-size:clamp(2.5rem,7vw,4.6rem);line-height:1.05;overflow-wrap:anywhere}h2{font-size:1.75rem}h3{font-size:1rem}p{overflow-wrap:anywhere;white-space:pre-wrap}.muted,small{color:var(--muted)}header small{color:#e6efdf}.hero p{margin-top:10px}.bar,.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bar{margin-bottom:24px}.layout{display:grid;grid-template-columns:1fr minmax(250px,.63fr);gap:22px;align-items:start;padding-bottom:48px}.panel{background:var(--white);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}.heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}.stack{display:grid;gap:12px}.item{padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.item .actions{margin-top:8px}.date{background:#e9efe1;border-radius:7px;padding:6px 10px;font-weight:700}.time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.9rem}button,select,input,textarea{font:inherit}button,select{border:1px solid var(--line);border-radius:8px;padding:7px 12px;color:var(--ink);background:var(--white)}button{cursor:pointer;font-weight:650}button:hover{background:#eef4e8}.primary{background:var(--accent);border-color:#b7d696}.quiet{font-size:.88rem;padding:3px 8px}a{color:#245b49;text-underline-offset:3px}dialog{border:1px solid var(--line);border-radius:16px;color:var(--ink);background:var(--white);padding:22px;width:min(520px,calc(100% - 24px));max-height:90dvh}dialog::backdrop{background:#122e25aa}form{display:grid;gap:11px}label{display:grid;gap:4px;font-weight:600}input,textarea{border:1px solid #aebdb0;border-radius:7px;padding:8px;background:white;color:var(--ink);width:100%}textarea{min-height:80px;resize:vertical}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}#status{min-height:1.5em;margin-bottom:10px}.import-note{font-size:.87rem;color:var(--muted)}[hidden]{display:none!important}@media(max-width:690px){.layout{grid-template-columns:1fr}.wrap{padding-inline:14px}.hero{padding-block:30px 20px}}@media print{header,.bar,button,#status{display:none!important}body,.panel{background:white}.layout{display:block}.panel{margin-bottom:12px;break-inside:auto}.item,.date{break-inside:avoid}}
 .heading .actions{justify-content:flex-end}.editor-error{color:#963621}.paste-listing{margin-top:8px}.paste-listing summary{cursor:pointer}.paste-listing textarea{margin-block:8px}
+.capture-panel{margin-bottom:18px}.capture-panel p{margin-bottom:8px}
 </style>
 <header><div class="wrap"><span class="brand">Holiday Planner</span><small>Local workspace</small></div></header>
 <main class="wrap">
   <section class="hero"><h1 id="title">Your holidays</h1><p id="subtitle" class="muted">Create a trip to start planning.</p><p id="tripNotes"></p></section>
   <div class="bar"><select id="trips" aria-label="Choose a trip" hidden></select><button id="newTrip" data-action="new-trip" class="primary" disabled>New trip</button><div class="actions" id="tripActions" hidden><button data-action="edit-trip">Edit trip</button><button data-action="email">Email itinerary</button><button data-action="download">Download itinerary</button><button data-action="print">Print / PDF</button></div></div>
   <p class="muted" id="status" role="status"></p>
+  <section id="stayCapture" class="panel capture-panel" hidden aria-labelledby="captureTitle">
+    <h2 id="captureTitle">Captured stay</h2>
+    <p id="captureSummary"></p>
+    <div class="actions">
+      <button class="primary" data-action="review-capture">Review stay</button>
+      <button data-action="dismiss-capture">Discard</button>
+    </div>
+  </section>
   <div class="layout" id="layout" hidden>
     <section class="panel"><div class="heading"><h2>Day by day</h2><div class="actions"><button data-action="new-plan" class="primary">Add plan</button><button data-action="new-flight">Add flight</button></div></div><div id="plans" class="stack"></div></section>
     <section class="panel"><div class="heading"><h2>Where you’re staying</h2><button data-action="new-stay" class="primary">Add stay</button></div><div id="stays" class="stack"></div></section>
@@ -28,6 +37,37 @@ let selected;
 let editing;
 let revision;
 let saving = false;
+let capturedStay = readStayCapture();
+
+function readStayCapture() {
+  const hash = location.hash;
+  if (!localServer || !hash.startsWith("#stay=")) return null;
+  // Remove captured values from the address bar before sharing or opening other links.
+  history.replaceState(null, "", location.pathname + location.search);
+  try {
+    if (hash.length > 20_000) throw new Error();
+    const data = JSON.parse(decodeURIComponent(hash.slice(6)));
+    const url = new URL(data.url);
+    if (url.protocol !== "https:" || url.username || url.password || !data.name?.trim()) throw new Error();
+    return {
+      name: data.name.trim().slice(0, 300),
+      address: typeof data.address === "string" ? data.address.trim().slice(0, 600) : "",
+      coordinates: typeof data.coordinates === "string" ? data.coordinates.trim().slice(0, 60) : "",
+      url: url.href,
+    };
+  } catch {
+    $("status").textContent = "Could not read the captured stay. Try capturing the listing again.";
+    return null;
+  }
+}
+
+function reviewCapture() {
+  if (!capturedStay || !current() || revision === undefined) return;
+  openEditor("stay", null, capturedStay);
+  $("importStatus").textContent = "Captured for " + current().name +
+    ". Check the name and " + (capturedStay.address ? "address before saving." : "add an address or area before saving.") +
+    " Cancel to choose a different trip.";
+}
 
 async function requestJson(path, data) {
   const options = data === undefined ? {} : {
@@ -68,6 +108,7 @@ async function loadTrips() {
     $("status").textContent = "Could not load or migrate trips. Check that the updated local server is running, then reload.";
   }
   render();
+  reviewCapture();
 }
 
 const current = () => trips.find(trip => trip.id === selected) || trips[0];
@@ -128,6 +169,13 @@ function render() {
   $("title").textContent = trip?.name || "Your holidays";
   $("subtitle").textContent = trip ? [trip.destination, range(trip.start, trip.end)].filter(Boolean).join(" · ") : "Create a trip to start planning.";
   $("tripNotes").textContent = trip?.notes || "";
+  $("stayCapture").hidden = !capturedStay;
+  $("stayCapture").querySelector('[data-action="review-capture"]').disabled = !trip || revision === undefined;
+  if (capturedStay) {
+    $("captureSummary").textContent = capturedStay.name + (trip
+      ? " · Review for " + trip.name
+      : " · Create a trip first to save this stay.");
+  }
   if (!trip) return;
   const content = itinerary(trip, true);
   $("plans").innerHTML = content.plans || '<p class="muted">Add an activity, journey or free time to your itinerary.</p>';
@@ -153,9 +201,12 @@ async function saveTrips(nextTrips, nextSelected, message) {
     }
     trips = nextTrips;
     selected = nextSelected;
+    if (editing.capture) capturedStay = null;
+    const reviewAfterCreate = editing.kind === "trip" && !editing.id && capturedStay && nextTrips.length === 1;
     $("editor").close();
     $("status").textContent = message;
     render();
+    if (reviewAfterCreate) reviewCapture();
   } catch (error) {
     editorError(error instanceof SyntaxError ? "Could not reach the trip database." : error.message);
   } finally {
@@ -206,10 +257,10 @@ function refreshSuggestions(input) {
 const field = (name, label, value, type = "text", required = false) =>
   '<label>' + label + (type === "textarea" ? '<textarea name="' + name + '">' + escape(value) + '</textarea>' :
   '<input name="' + name + '" type="' + type + '" value="' + escape(value) + '"' + (required ? ' required' : '') + (locationFields.has(name) ? ' list="' + name + '-suggestions" autocomplete="off"' : '') + '>') + '</label>';
-function openEditor(kind, id) {
+function openEditor(kind, id, capture = null) {
   const trip = current();
-  const item = id ? (kind === "trip" ? trip : (trip[kind + "s"] || []).find(entry => entry.id === id)) : {};
-  editing = {kind, id};
+  const item = id ? (kind === "trip" ? trip : (trip[kind + "s"] || []).find(entry => entry.id === id)) : (capture || {});
+  editing = {kind, id, capture};
   $("editorTitle").textContent = (id ? "Edit " : kind === "trip" ? "New " : "Add ") + kind;
   $("remove").hidden = !id;
   editorError("");
@@ -367,6 +418,11 @@ document.addEventListener("click", event => {
   if (action === "close") $("editor").close();
   if (action === "import") importStay(button);
   if (action === "apply-listing") applyListing();
+  if (action === "review-capture") reviewCapture();
+  if (action === "dismiss-capture") {
+    capturedStay = null;
+    render();
+  }
   if (action === "print") window.print();
   if (action === "download") download(trip);
   if (action === "email") {
