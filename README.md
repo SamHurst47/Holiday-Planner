@@ -26,17 +26,17 @@ In **New trip** or **Edit trip**, enter a destination and use **Find a photo on 
 
 ## Build a door-to-door itinerary
 
-- The timeline starts at home. In **Edit trip**, you can set a private home location, a departure time and an optional return-home stage.
-- Use **Add stage** for driving, trains, coaches, taxis, ferries, walks, parking, airport or station stops and activities. Set a start and optional arrival time, with places for each end of a journey. Add as many legs or connections as you need.
-- **Add flight** records the flight number, airline, airports and the local date and time at each airport. Enter the actual arrival date for overnight flights and flights crossing the International Date Line. The timeline sorts local calendar dates and times.
-- **Add stay** adds accommodation, a map link and check-in and check-out times. Dated check-ins and check-outs appear in the timeline.
+- The timeline opens with the trip start date and **Start at home**. Set the date when creating or editing the trip. In **Edit trip**, you can set a private home location, a departure time and an optional return-home stage.
+- Use **Add** to choose **Travel**, **Activity**, **Stay** or **Other**. Under **Travel**, choose a flight or another transport mode, such as a train, drive, ferry, taxi or airport stop. Set a start and optional arrival time, with places for each end of a journey. Add as many legs or connections as you need.
+- **Travel → Flight** records the flight number, airline, airports and the local date and time at each airport. Enter the actual arrival date for overnight flights and flights crossing the International Date Line. The timeline sorts local calendar dates and times.
+- **Stay** adds accommodation, a map link and check-in and check-out times. Dated check-ins and check-outs appear in the timeline.
 - Stages, flights and stays have a private booking reference and a place to paste confirmation text. Expand **Booking details** to see them, or edit the stage to make changes. These fields and the private home location are excluded from shared exports. Use the separate shared notes field for information recipients should see.
 
 Existing trips, activities, flight entries and accommodation continue to open in the new layout.
 
 ## Import accommodation
 
-Paste a public listing URL into **Add stay**, then click **Import listing details**. When the listing exposes the data, the planner copies the name, address and coordinates into the form. Review the result before saving.
+Paste a public listing URL into **Add → Stay**, then click **Import listing details**. When the listing exposes the data, the planner copies the name, address and coordinates into the form. Review the result before saving.
 
 Supported providers include Booking.com, Airbnb, Expedia, Hotels.com, Vrbo and Agoda. Import requires internet. If a provider such as Booking.com asks for browser verification, use **Open listing**. Copy the property name and address, then paste them into **Paste listing details** with the name on the first line and the address below it. Click **Use pasted details** to fill the form. For example, the Eldá Guesthouse listing shows:
 
@@ -47,7 +47,7 @@ Helluhraun 9, 660 Myvatn, Iceland
 
 ## Capture an open listing in Chrome on your Mac
 
-The included Chrome extension reads the open listing and opens **Add stay** in Holiday Planner with the details filled in. It runs when you click its toolbar button and uses the page Chrome has already loaded.
+The included Chrome extension reads the open listing and opens the stay editor in Holiday Planner with the details filled in. It runs when you click its toolbar button and uses the page Chrome has already loaded.
 
 1. In Chrome, open `chrome://extensions` and turn on **Developer mode**.
 2. Click **Load unpacked** and select the `extension` folder from this repository. Use Chrome’s Extensions menu to pin **Holiday Planner – Capture stay** to the toolbar.
