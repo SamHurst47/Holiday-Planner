@@ -5,31 +5,71 @@
 <title>Holiday Planner</title>
 <style>
 :root{color-scheme:light;--paper:#f5f2e9;--ink:#16332c;--muted:#50645b;--line:#d6ded3;--white:#fffdf8;--accent:#ceebad}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header{background:#173a32;color:#fffdf8}header .wrap{display:flex;justify-content:space-between;align-items:center;padding-block:18px;gap:12px}.brand{font-weight:750;letter-spacing:.02em}.wrap{max-width:1080px;margin:auto;padding-inline:24px}.hero{padding-block:46px 30px}h1,h2,h3,p{margin:0}h1,h2{font-family:Georgia,serif;font-weight:500}h1{font-size:clamp(2.5rem,7vw,4.6rem);line-height:1.05;overflow-wrap:anywhere}h2{font-size:1.75rem}h3{font-size:1rem}p{overflow-wrap:anywhere;white-space:pre-wrap}.muted,small{color:var(--muted)}header small{color:#e6efdf}.hero p{margin-top:10px}.bar,.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bar{margin-bottom:24px}.layout{display:grid;grid-template-columns:1fr minmax(250px,.63fr);gap:22px;align-items:start;padding-bottom:48px}.panel{background:var(--white);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}.heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}.stack{display:grid;gap:12px}.item{padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.item .actions{margin-top:8px}.date{background:#e9efe1;border-radius:7px;padding:6px 10px;font-weight:700}.time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.9rem}button,select,input,textarea{font:inherit}button,select{border:1px solid var(--line);border-radius:8px;padding:7px 12px;color:var(--ink);background:var(--white)}button{cursor:pointer;font-weight:650}button:hover{background:#eef4e8}.primary{background:var(--accent);border-color:#b7d696}.quiet{font-size:.88rem;padding:3px 8px}a{color:#245b49;text-underline-offset:3px}dialog{border:1px solid var(--line);border-radius:16px;color:var(--ink);background:var(--white);padding:22px;width:min(520px,calc(100% - 24px));max-height:90dvh}dialog::backdrop{background:#122e25aa}form{display:grid;gap:11px}label{display:grid;gap:4px;font-weight:600}input,textarea{border:1px solid #aebdb0;border-radius:7px;padding:8px;background:white;color:var(--ink);width:100%}textarea{min-height:80px;resize:vertical}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}#status{min-height:1.5em;margin-bottom:10px}.import-note{font-size:.87rem;color:var(--muted)}[hidden]{display:none!important}@media(max-width:690px){.layout{grid-template-columns:1fr}.wrap{padding-inline:14px}.hero{padding-block:30px 20px}}@media print{header,.bar,button,#status{display:none!important}body,.panel{background:white}.layout{display:block}.panel{margin-bottom:12px;break-inside:auto}.item,.date{break-inside:avoid}}
+.heading .actions{justify-content:flex-end}.editor-error{color:#963621}.paste-listing{margin-top:8px}.paste-listing summary{cursor:pointer}.paste-listing textarea{margin-block:8px}
 </style>
 <header><div class="wrap"><span class="brand">Holiday Planner</span><small>Local workspace</small></div></header>
 <main class="wrap">
   <section class="hero"><h1 id="title">Your holidays</h1><p id="subtitle" class="muted">Create a trip to start planning.</p><p id="tripNotes"></p></section>
-  <div class="bar"><select id="trips" aria-label="Choose a trip" hidden></select><button data-action="new-trip" class="primary">New trip</button><div class="actions" id="tripActions" hidden><button data-action="edit-trip">Edit trip</button><button data-action="email">Email itinerary</button><button data-action="download">Download itinerary</button><button data-action="print">Print / PDF</button></div></div>
+  <div class="bar"><select id="trips" aria-label="Choose a trip" hidden></select><button id="newTrip" data-action="new-trip" class="primary" disabled>New trip</button><div class="actions" id="tripActions" hidden><button data-action="edit-trip">Edit trip</button><button data-action="email">Email itinerary</button><button data-action="download">Download itinerary</button><button data-action="print">Print / PDF</button></div></div>
   <p class="muted" id="status" role="status"></p>
   <div class="layout" id="layout" hidden>
-    <section class="panel"><div class="heading"><h2>Day by day</h2><button data-action="new-plan" class="primary">Add plan</button></div><div id="plans" class="stack"></div></section>
+    <section class="panel"><div class="heading"><h2>Day by day</h2><div class="actions"><button data-action="new-plan" class="primary">Add plan</button><button data-action="new-flight">Add flight</button></div></div><div id="plans" class="stack"></div></section>
     <section class="panel"><div class="heading"><h2>Where you’re staying</h2><button data-action="new-stay" class="primary">Add stay</button></div><div id="stays" class="stack"></div></section>
   </div>
 </main>
-<dialog id="editor"><form id="form"><div class="heading"><h2 id="editorTitle"></h2><button type="button" data-action="close" class="quiet">Cancel</button></div><div id="fields" class="stack"></div><div class="actions"><button class="primary" type="submit">Save</button><button id="remove" type="button" data-action="remove" hidden>Delete</button></div></form></dialog>
+<dialog id="editor"><form id="form"><div class="heading"><h2 id="editorTitle"></h2><button type="button" data-action="close" class="quiet">Cancel</button></div><div id="fields" class="stack"></div><p id="editorError" class="editor-error" role="alert" hidden></p><div class="actions"><button class="primary" type="submit">Save</button><button id="remove" type="button" data-action="remove" hidden>Delete</button></div></form></dialog>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const storageKey = "holiday-planner-v1";
+const localServer = location.hostname === "127.0.0.1";
 let trips = [];
 let selected;
 let editing;
-try {
-  trips = JSON.parse(localStorage.getItem(storageKey) || "[]");
-  selected = localStorage.getItem(storageKey + "-selected");
-} catch {
-  $("status").textContent = "Saved trips could not be read in this browser.";
+let revision;
+let saving = false;
+
+async function requestJson(path, data) {
+  const options = data === undefined ? {} : {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(data),
+  };
+  const response = await fetch(path, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "The request could not be completed.");
+  return result;
 }
+
+async function loadTrips() {
+  let legacy = [];
+  try {
+    legacy = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    selected = localStorage.getItem(storageKey + "-selected");
+  } catch {
+    $("status").textContent = "Older browser trips could not be read.";
+  }
+  try {
+    if (localServer) {
+      const saved = await requestJson("/api/trips");
+      revision = saved.revision;
+      trips = saved.trips;
+      if (revision === 0 && Array.isArray(legacy) && legacy.length) {
+        const migrated = await requestJson("/api/trips", {revision, trips: legacy});
+        revision = migrated.revision;
+        trips = legacy;
+        $("status").textContent = "Your existing trips were copied to the local database.";
+      }
+    } else {
+      trips = Array.isArray(legacy) ? legacy : [];
+    }
+    $("newTrip").disabled = false;
+  } catch {
+    $("status").textContent = "Could not load or migrate trips. Check that the updated local server is running, then reload.";
+  }
+  render();
+}
+
 const current = () => trips.find(trip => trip.id === selected) || trips[0];
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 function webLink(value) {
@@ -41,13 +81,31 @@ function webLink(value) {
 const mapLink = stay => stay.coordinates || stay.address ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(stay.coordinates || stay.address) : "";
 const date = value => value ? new Intl.DateTimeFormat("en-GB", {dateStyle:"full", timeZone:"UTC"}).format(new Date(value + "T00:00:00Z")) : "";
 const range = (start, end) => [start, end].filter(Boolean).map(date).join(" – ");
-const orderedPlans = trip => [...trip.plans].sort((a,b) => (a.date + (a.time || "99:99")).localeCompare(b.date + (b.time || "99:99")));
+const orderedPlans = trip => [
+  ...trip.plans.map(plan => ({...plan, kind: "plan"})),
+  ...(trip.flights || []).map(flight => ({...flight, kind: "flight"})),
+].sort((a,b) => (a.date + (a.time || "99:99")).localeCompare(b.date + (b.time || "99:99")));
 const orderedStays = trip => [...trip.stays].sort((a,b) => (a.start || "9999").localeCompare(b.start || "9999"));
+function flightDetails(flight) {
+  return [
+    "Departure · " + flight.airportFrom + " · " + date(flight.date) + " at " + flight.time,
+    "Arrival · " + flight.airportTo + " · " + date(flight.arrivalDate) + " at " + flight.arrivalTime,
+    "Times shown in local time",
+  ];
+}
+function entryTitle(entry) {
+  return entry.kind === "flight" ? ["Flight", entry.name, entry.airline].filter(Boolean).join(" · ") : entry.name;
+}
 function itinerary(trip, editable) {
   let lastDay = "";
   const plans = orderedPlans(trip).map(plan => {
     const day = plan.date === lastDay ? "" : '<h3 class="date">' + date(plan.date) + "</h3>";
     lastDay = plan.date;
+    if (plan.kind === "flight") {
+      return day + '<article class="item"><h3>' + escape(entryTitle(plan)) + '</h3><p>' +
+        escape(flightDetails(plan).join("\n")) + '</p><p class="muted">' + escape(plan.notes) +
+        '</p>' + editButton("flight", plan.id, editable) + '</article>';
+    }
     return day + '<article class="item"><span class="time">' + escape(plan.time) + "</span><h3>" + escape(plan.name) + "</h3><p>" + escape(plan.location) + "</p><p class='muted'>" + escape(plan.notes) + "</p>" + editButton("plan", plan.id, editable) + "</article>";
   }).join("");
   const stays = orderedStays(trip).map(stay => {
@@ -75,25 +133,86 @@ function render() {
   $("plans").innerHTML = content.plans || '<p class="muted">Add an activity, journey or free time to your itinerary.</p>';
   $("stays").innerHTML = content.stays || '<p class="muted">Add a stay from a listing link or enter its details yourself.</p>';
 }
-function persist(message) {
+function editorError(message) {
+  $("editorError").textContent = message;
+  $("editorError").hidden = !message;
+}
+async function saveTrips(nextTrips, nextSelected, message) {
+  if (saving) return;
+  saving = true;
+  editorError("");
+  const buttons = [...$("form").querySelectorAll("button")].filter(button => !button.disabled);
+  buttons.forEach(button => { button.disabled = true; });
   try {
-    localStorage.setItem(storageKey, JSON.stringify(trips));
-    localStorage.setItem(storageKey + "-selected", selected || "");
+    if (localServer) {
+      if (revision === undefined) throw new Error("Reload the page to reconnect to the local database.");
+      const result = await requestJson("/api/trips", {revision, trips: nextTrips});
+      revision = result.revision;
+    } else {
+      localStorage.setItem(storageKey, JSON.stringify(nextTrips));
+    }
+    trips = nextTrips;
+    selected = nextSelected;
+    $("editor").close();
     $("status").textContent = message;
-  } catch {
-    $("status").textContent = "Browser storage is unavailable. Download your itinerary before closing this page.";
+    render();
+  } catch (error) {
+    editorError(error instanceof SyntaxError ? "Could not reach the trip database." : error.message);
+  } finally {
+    saving = false;
+    buttons.forEach(button => { button.disabled = false; });
   }
-  render();
+}
+const countries = new Intl.DisplayNames(["en-GB"], {type: "region", fallback: "none"});
+const countryCodes = ("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ " +
+  "CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR " +
+  "GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP " +
+  "KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ " +
+  "NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ " +
+  "TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW").split(" ");
+const places = [
+  "Akureyri, Iceland", "Reykjavík, Iceland", "Keflavík, Iceland", "Reykjahlíð, Iceland",
+  "Mývatn, Iceland", "Húsavík, Iceland", "Egilsstaðir, Iceland", "Vík, Iceland",
+  "Selfoss, Iceland", "Höfn, Iceland", "Ísafjörður, Iceland", "Borgarnes, Iceland",
+  "Stykkishólmur, Iceland", "Snæfellsnes, Iceland", "Westfjords, Iceland", "North Iceland, Iceland",
+  "London, United Kingdom", "Uxbridge, United Kingdom", "Oxford, United Kingdom",
+  "Edinburgh, United Kingdom", "Manchester, United Kingdom", "Cardiff, United Kingdom",
+  "Belfast, United Kingdom", "England, United Kingdom", "Wales, United Kingdom",
+  "Scotland, United Kingdom", "Northern Ireland, United Kingdom", "Paris, France",
+  "Amsterdam, Netherlands", "Dublin, Ireland", "Barcelona, Spain", "Madrid, Spain",
+  "Rome, Italy", "Berlin, Germany", "Lisbon, Portugal", "Oslo, Norway", "Copenhagen, Denmark",
+  "New York, United States", "Vancouver, Canada", "Tokyo, Japan", "Sydney, Australia",
+  ...countryCodes.map(code => countries.of(code)).filter(Boolean),
+];
+const airports = [
+  "Heathrow (LHR), United Kingdom", "Gatwick (LGW), United Kingdom", "Stansted (STN), United Kingdom",
+  "Luton (LTN), United Kingdom", "London City (LCY), United Kingdom", "Manchester (MAN), United Kingdom",
+  "Edinburgh (EDI), United Kingdom", "Keflavík (KEF), Iceland", "Reykjavík (RKV), Iceland",
+  "Akureyri (AEY), Iceland", "Paris Charles de Gaulle (CDG), France", "Amsterdam Schiphol (AMS), Netherlands",
+];
+const locationFields = new Set(["destination", "location", "address", "airportFrom", "airportTo"]);
+const normalizePlace = value => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+function refreshSuggestions(input) {
+  const airport = input.name === "airportFrom" || input.name === "airportTo";
+  const saved = trips.flatMap(trip => airport
+    ? (trip.flights || []).flatMap(flight => [flight.airportFrom, flight.airportTo])
+    : [trip.destination, ...trip.plans.map(plan => plan.location), ...trip.stays.map(stay => stay.address)]);
+  const query = normalizePlace(input.value.trim());
+  let suggestions = [...new Set([...(airport ? airports : places), ...saved].filter(Boolean))];
+  suggestions = suggestions.map(value => ({value, index: normalizePlace(value).indexOf(query)}))
+    .filter(match => match.index >= 0).sort((a, b) => a.index - b.index).slice(0, 15);
+  input.nextElementSibling.replaceChildren(...suggestions.map(({value}) => new Option(value, value)));
 }
 const field = (name, label, value, type = "text", required = false) =>
   '<label>' + label + (type === "textarea" ? '<textarea name="' + name + '">' + escape(value) + '</textarea>' :
-  '<input name="' + name + '" type="' + type + '" value="' + escape(value) + '"' + (required ? ' required' : '') + '>') + '</label>';
+  '<input name="' + name + '" type="' + type + '" value="' + escape(value) + '"' + (required ? ' required' : '') + (locationFields.has(name) ? ' list="' + name + '-suggestions" autocomplete="off"' : '') + '>') + '</label>';
 function openEditor(kind, id) {
   const trip = current();
-  const item = id ? (kind === "trip" ? trip : trip[kind + "s"].find(entry => entry.id === id)) : {};
+  const item = id ? (kind === "trip" ? trip : (trip[kind + "s"] || []).find(entry => entry.id === id)) : {};
   editing = {kind, id};
   $("editorTitle").textContent = (id ? "Edit " : kind === "trip" ? "New " : "Add ") + kind;
   $("remove").hidden = !id;
+  editorError("");
   const name = field("name", kind === "stay" ? "Accommodation name" : "Name", item.name, "text", true);
   const notes = field("notes", "Notes", item.notes, "textarea");
   const dates = '<div class="pair">' + field("start", kind === "stay" ? "Check-in" : "Start date", item.start, "date") +
@@ -101,10 +220,50 @@ function openEditor(kind, id) {
   if (kind === "trip") $("fields").innerHTML = name + field("destination", "Destination", item.destination) + dates + notes;
   if (kind === "plan") $("fields").innerHTML = name + '<div class="pair">' + field("date", "Date", item.date || trip.start, "date", true) +
     field("time", "Time", item.time, "time") + '</div>' + field("location", "Location", item.location) + notes;
+  if (kind === "flight") $("fields").innerHTML =
+    field("name", "Flight number", item.name, "text", true) + field("airline", "Airline", item.airline) +
+    field("airportFrom", "Departure airport", item.airportFrom, "text", true) +
+    '<div class="pair">' + field("date", "Departure date", item.date || trip.start, "date", true) +
+    field("time", "Departure local time", item.time, "time", true) + '</div>' +
+    field("airportTo", "Arrival airport", item.airportTo, "text", true) +
+    '<div class="pair">' + field("arrivalDate", "Arrival date", item.arrivalDate, "date", true) +
+    field("arrivalTime", "Arrival local time", item.arrivalTime, "time", true) + '</div>' + notes;
   if (kind === "stay") $("fields").innerHTML = field("url", "Public listing URL", item.url, "url") +
-    '<div><button type="button" data-action="import" class="quiet">Import listing details</button><p class="import-note" id="importStatus" role="status">Import needs internet. Booking.com, Airbnb, Expedia, Hotels.com, Vrbo and Agoda links are supported where details are available.</p></div>' +
+    '<div><button type="button" data-action="import" class="quiet">Import listing details</button><p class="import-note" id="importStatus" role="status">Import needs internet. Booking.com, Airbnb, Expedia, Hotels.com, Vrbo and Agoda links are supported where details are available.</p><a id="openListing" target="_blank" rel="noopener noreferrer" hidden>Open listing</a>' +
+    '<details class="paste-listing"><summary>Paste listing details</summary><label for="listingText">Paste the name on the first line and the address below it</label><textarea id="listingText"></textarea><button type="button" data-action="apply-listing" class="quiet">Use pasted details</button></details></div>' +
     name + field("address", "Address or area", item.address) + field("coordinates", "Map coordinates (optional)", item.coordinates) + dates + notes;
+  for (const input of $("fields").querySelectorAll("input[list]")) {
+    const list = document.createElement("datalist");
+    list.id = input.getAttribute("list");
+    input.after(list);
+    refreshSuggestions(input);
+    input.addEventListener("input", () => refreshSuggestions(input));
+  }
+  if (kind === "stay") {
+    const url = $("form").elements.url;
+    url.addEventListener("input", updateListingLink);
+    updateListingLink();
+  }
   $("editor").showModal();
+}
+function updateListingLink() {
+  const link = $("openListing");
+  const url = webLink($("form").elements.url.value.trim());
+  link.hidden = !url;
+  if (url) link.href = url;
+  else link.removeAttribute("href");
+}
+function applyListing() {
+  const [name, ...address] = $("listingText").value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (!name || !address.length) {
+    $("importStatus").textContent = "Paste the name and address on separate lines.";
+    return;
+  }
+  const fields = $("form").elements;
+  fields.name.value = name;
+  fields.address.value = address.join(", ");
+  fields.coordinates.value = "";
+  $("importStatus").textContent = "Details copied. Check them before saving.";
 }
 async function importStay(button) {
   const form = $("form");
@@ -114,16 +273,14 @@ async function importStay(button) {
     notice.textContent = "Paste a public listing URL first.";
     return;
   }
-  if (location.hostname !== "127.0.0.1") {
+  if (!localServer) {
     notice.textContent = "Start the local server to import listing details.";
     return;
   }
   button.disabled = true;
   notice.textContent = "Looking up the listing…";
   try {
-    const response = await fetch("/api/listing", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url})});
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
+    const result = await requestJson("/api/listing", {url});
     if (!notice.isConnected || !$("editor").open || webLink(form.elements.url.value.trim()) !== url) return;
     for (const key of ["name", "address", "coordinates"]) {
       if (result[key] && !form.elements[key].value.trim()) form.elements[key].value = result[key];
@@ -132,11 +289,14 @@ async function importStay(button) {
       ? "Listing details found. Check them before saving."
       : "Listing name found. Add an address or area to show its location.";
   } catch (error) {
-    notice.textContent = error instanceof SyntaxError ? "Start the local server to import listing details." : error.message;
+    if (!notice.isConnected || !$("editor").open || webLink(form.elements.url.value.trim()) !== url) return;
+    notice.textContent = error instanceof SyntaxError ? "Check that the updated local server is running." : error.message;
+    $("listingText").closest("details").open = true;
   } finally { button.disabled = false; }
 }
 $("form").addEventListener("submit", event => {
   event.preventDefault();
+  if (saving) return;
   const data = Object.fromEntries([...new FormData(event.target)].map(([key, value]) => [key, value.trim()]));
   if (!data.name) {
     event.target.elements.name.focus();
@@ -150,26 +310,30 @@ $("form").addEventListener("submit", event => {
     return;
   }
   const {kind, id} = editing;
-  const trip = current();
+  const nextTrips = structuredClone(trips);
+  let nextSelected = current()?.id;
+  const trip = nextTrips.find(item => item.id === nextSelected);
   if (kind === "trip") {
     if (id) Object.assign(trip, data);
     else {
-      selected = crypto.randomUUID();
-      trips.push({...data, id:selected, plans:[], stays:[]});
+      nextSelected = crypto.randomUUID();
+      nextTrips.push({...data, id: nextSelected, plans: [], stays: [], flights: []});
     }
   } else {
-    const entries = trip[kind + "s"];
+    const key = kind + "s";
+    const entries = trip[key] ??= [];
     if (id) Object.assign(entries.find(entry => entry.id === id), data);
-    else entries.push({...data, id:crypto.randomUUID()});
+    else entries.push({...data, id: crypto.randomUUID()});
   }
-  $("editor").close();
-  persist("Saved on this device.");
+  saveTrips(nextTrips, nextSelected, "Saved on this device.");
 });
 function textItinerary(trip) {
   const block = lines => lines.filter(Boolean).join("\r\n");
   return [
     block([trip.name, trip.destination, range(trip.start, trip.end), trip.notes]),
-    ...orderedPlans(trip).map(plan => block([date(plan.date), [plan.time, plan.name].filter(Boolean).join(" "), plan.location, plan.notes])),
+    ...orderedPlans(trip).map(plan => plan.kind === "flight"
+      ? block([entryTitle(plan), ...flightDetails(plan), plan.notes])
+      : block([date(plan.date), [plan.time, plan.name].filter(Boolean).join(" "), plan.location, plan.notes])),
     ...orderedStays(trip).map(stay => block([stay.name, range(stay.start, stay.end), stay.address || stay.coordinates, stay.notes, mapLink(stay), webLink(stay.url)]))
   ].join("\r\n\r\n");
 }
@@ -188,7 +352,10 @@ function download(trip) {
 }
 $("trips").addEventListener("change", event => {
   selected = event.target.value;
-  persist("");
+  render();
+});
+$("editor").addEventListener("cancel", event => {
+  if (saving) event.preventDefault();
 });
 document.addEventListener("click", event => {
   const button = event.target.closest("[data-action]");
@@ -199,6 +366,7 @@ document.addEventListener("click", event => {
   if (action.startsWith("edit-")) openEditor(action.slice(5), button.dataset.id || trip.id);
   if (action === "close") $("editor").close();
   if (action === "import") importStay(button);
+  if (action === "apply-listing") applyListing();
   if (action === "print") window.print();
   if (action === "download") download(trip);
   if (action === "email") {
@@ -211,17 +379,18 @@ document.addEventListener("click", event => {
     } else location.href = uri + encodeURIComponent(body);
   }
   if (action === "remove" && confirm("Delete this " + editing.kind + "?")) {
+    const nextTrips = structuredClone(trips);
     if (editing.kind === "trip") {
-      trips = trips.filter(item => item.id !== editing.id);
-      selected = trips[0]?.id;
+      const remaining = nextTrips.filter(item => item.id !== editing.id);
+      saveTrips(remaining, remaining[0]?.id, "Deleted.");
     } else {
       const key = editing.kind + "s";
-      trip[key] = trip[key].filter(item => item.id !== editing.id);
+      const updated = nextTrips.find(item => item.id === trip.id);
+      updated[key] = updated[key].filter(item => item.id !== editing.id);
+      saveTrips(nextTrips, trip.id, "Deleted.");
     }
-    $("editor").close();
-    persist("Deleted.");
   }
 });
-render();
+loadTrips();
 </script>
 </html>

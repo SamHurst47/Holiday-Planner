@@ -1,6 +1,6 @@
 # Holiday Planner
 
-Plan holidays day by day, save accommodation details and share itineraries by email. The planner runs locally on your Mac and saves trips in your browser.
+Plan holidays day by day, save accommodation details and share itineraries by email. The planner runs locally on your Mac and saves trips to a local SQLite database.
 
 ## Run on macOS
 
@@ -18,22 +18,36 @@ If `python3` is missing, install [Python for macOS](https://www.python.org/downl
 
 Keep Terminal open while you use the planner. Press **Control+C** to stop it.
 
-## Add a trip and accommodation
+## Build an itinerary
 
-Use **New trip** to create an itinerary, then **Add plan** to add activities and journeys. Use **Add stay** to enter accommodation manually or paste a public listing URL and select **Import listing details**.
+- Use **New trip** to set the destination and dates. **Add plan** adds day-by-day activities and journeys.
+- **Add stay** records the name, address, check-in and check-out, and optional map coordinates. The saved address is readable offline. **Open map** needs internet.
+- **Add flight** records the flight number, airline, departure and arrival airports, and the local date and time at each airport. Enter the actual arrival date for overnight flights or flights crossing the International Date Line.
+- Destination, location and airport fields suggest common places offline and remember locations from saved trips. Suggestions use a limited built-in list of cities, regions and airports plus country names. You can type any place, region or country yourself.
 
-Import supports Booking.com, Airbnb, Expedia, Hotels.com, Vrbo and Agoda when the listing makes its details available. Check the imported address before saving. If the site blocks the import or only shows an approximate location, enter the address or area yourself.
+## Import accommodation
 
-Planning and viewing saved addresses work offline. Listing imports and interactive map links need internet.
+Paste a public listing URL into **Add stay**, then click **Import listing details**. When the listing exposes the data, the planner copies the name, address and coordinates into the form. Review the result before saving.
+
+Supported providers include Booking.com, Airbnb, Expedia, Hotels.com, Vrbo and Agoda. Import requires internet. If a provider such as Booking.com asks for browser verification, use **Open listing**. Copy the property name and address, then paste them into **Paste listing details** with the name on the first line and the address below it. Click **Use pasted details** to fill the form. For example, the Eldá Guesthouse listing shows:
+
+```
+Eldá Guesthouse
+Helluhraun 9, 660 Myvatn, Iceland
+```
 
 ## Share an itinerary
 
-- **Email itinerary** opens a draft in your default email app. Review it and send it when online. For longer itineraries, attach the HTML file the planner downloads.
+- **Email itinerary** opens a draft in your default email app. For longer itineraries, attach the HTML file the planner downloads.
 - **Download itinerary** saves a standalone HTML copy the recipient can open offline.
-- **Print / PDF** opens the print dialog. Choose **Save as PDF** to make a PDF attachment.
+- **Print / PDF** opens the print dialog. Choose **Save as PDF** for a PDF attachment.
 
-## GitHub and saved trips
+All three include flights, activities and stays.
 
-Keep `index.html`, `server.py` and `README.txt` in the root of your GitHub repository. GitHub stores the source code. Your editable trips are saved in your browser profile at `http://127.0.0.1:8765`. Keep using the same address and profile. Clearing site data removes the saved trips.
+## Local data and GitHub
 
-GitHub Pages can serve the browser-only interface. Run the local Python server on your Mac to import accommodation listings.
+On your Mac, the planner stores editable trips in `~/.holiday-planner/trips.sqlite3`. Keep a copy of this file while the server is stopped to back up your trips. GitHub stores the source code and your database stays outside the repo.
+
+When you first launch this version with a new database, use the same browser profile and address as before. The planner copies any trips saved there into SQLite and leaves the old browser copy in place. Changes after migration are saved to SQLite.
+
+GitHub Pages can serve the browser-only interface and that version saves to its own browser storage. Use the local server for SQLite storage and listing imports.
