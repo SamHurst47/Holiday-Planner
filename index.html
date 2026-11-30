@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Holiday Planner</title>
+<style>
+:root{color-scheme:light;--paper:#f5f2e9;--ink:#16332c;--muted:#50645b;--line:#d6ded3;--white:#fffdf8;--accent:#ceebad}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header{background:#173a32;color:#fffdf8}header .wrap{display:flex;justify-content:space-between;align-items:center;padding-block:18px;gap:12px}.brand{font-weight:750;letter-spacing:.02em}.wrap{max-width:1080px;margin:auto;padding-inline:24px}.hero{padding-block:46px 30px}h1,h2,h3,p{margin:0}h1,h2{font-family:Georgia,serif;font-weight:500}h1{font-size:clamp(2.5rem,7vw,4.6rem);line-height:1.05;overflow-wrap:anywhere}h2{font-size:1.75rem}h3{font-size:1rem}p{overflow-wrap:anywhere;white-space:pre-wrap}.muted,small{color:var(--muted)}header small{color:#e6efdf}.hero p{margin-top:10px}.bar,.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bar{margin-bottom:24px}.layout{display:grid;grid-template-columns:1fr minmax(250px,.63fr);gap:22px;align-items:start;padding-bottom:48px}.panel{background:var(--white);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}.heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}.stack{display:grid;gap:12px}.item{padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.item .actions{margin-top:8px}.date{background:#e9efe1;border-radius:7px;padding:6px 10px;font-weight:700}.time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.9rem}button,select,input,textarea{font:inherit}button,select{border:1px solid var(--line);border-radius:8px;padding:7px 12px;color:var(--ink);background:var(--white)}button{cursor:pointer;font-weight:650}button:hover{background:#eef4e8}.primary{background:var(--accent);border-color:#b7d696}.quiet{font-size:.88rem;padding:3px 8px}a{color:#245b49;text-underline-offset:3px}dialog{border:1px solid var(--line);border-radius:16px;color:var(--ink);background:var(--white);padding:22px;width:min(520px,calc(100% - 24px));max-height:90dvh}dialog::backdrop{background:#122e25aa}form{display:grid;gap:11px}label{display:grid;gap:4px;font-weight:600}input,textarea{border:1px solid #aebdb0;border-radius:7px;padding:8px;background:white;color:var(--ink);width:100%}textarea{min-height:80px;resize:vertical}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}#status{min-height:1.5em;margin-bottom:10px}.import-note{font-size:.87rem;color:var(--muted)}[hidden]{display:none!important}@media(max-width:690px){.layout{grid-template-columns:1fr}.wrap{padding-inline:14px}.hero{padding-block:30px 20px}}@media print{header,.bar,button,#status{display:none!important}body,.panel{background:white}.layout{display:block}.panel{margin-bottom:12px;break-inside:auto}.item,.date{break-inside:avoid}}
+</style>
+<header><div class="wrap"><span class="brand">Holiday Planner</span><small>Local workspace</small></div></header>
+<main class="wrap">
+  <section class="hero"><h1 id="title">Your holidays</h1><p id="subtitle" class="muted">Create a trip to start planning.</p><p id="tripNotes"></p></section>
+  <div class="bar"><select id="trips" aria-label="Choose a trip" hidden></select><button data-action="new-trip" class="primary">New trip</button><div class="actions" id="tripActions" hidden><button data-action="edit-trip">Edit trip</button><button data-action="email">Email itinerary</button><button data-action="download">Download itinerary</button><button data-action="print">Print / PDF</button></div></div>
+  <p class="muted" id="status" role="status"></p>
+  <div class="layout" id="layout" hidden>
+    <section class="panel"><div class="heading"><h2>Day by day</h2><button data-action="new-plan" class="primary">Add plan</button></div><div id="plans" class="stack"></div></section>
+    <section class="panel"><div class="heading"><h2>Where you’re staying</h2><button data-action="new-stay" class="primary">Add stay</button></div><div id="stays" class="stack"></div></section>
+  </div>
+</main>
+<dialog id="editor"><form id="form"><div class="heading"><h2 id="editorTitle"></h2><button type="button" data-action="close" class="quiet">Cancel</button></div><div id="fields" class="stack"></div><div class="actions"><button class="primary" type="submit">Save</button><button id="remove" type="button" data-action="remove" hidden>Delete</button></div></form></dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const storageKey = "holiday-planner-v1";
+let trips = [];
+let selected;
+let editing;
+try {
+  trips = JSON.parse(localStorage.getItem(storageKey) || "[]");
+  selected = localStorage.getItem(storageKey + "-selected");
+} catch {
+  $("status").textContent = "Saved trips could not be read in this browser.";
+}
+const current = () => trips.find(trip => trip.id === selected) || trips[0];
+const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
+function webLink(value) {
+  try {
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) ? url.href : "";
+  } catch { return ""; }
+}
+const mapLink = stay => stay.coordinates || stay.address ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(stay.coordinates || stay.address) : "";
+const date = value => value ? new Intl.DateTimeFormat("en-GB", {dateStyle:"full", timeZone:"UTC"}).format(new Date(value + "T00:00:00Z")) : "";
+const range = (start, end) => [start, end].filter(Boolean).map(date).join(" – ");
+const orderedPlans = trip => [...trip.plans].sort((a,b) => (a.date + (a.time || "99:99")).localeCompare(b.date + (b.time || "99:99")));
+const orderedStays = trip => [...trip.stays].sort((a,b) => (a.start || "9999").localeCompare(b.start || "9999"));
+function itinerary(trip, editable) {
+  let lastDay = "";
+  const plans = orderedPlans(trip).map(plan => {
+    const day = plan.date === lastDay ? "" : '<h3 class="date">' + date(plan.date) + "</h3>";
+    lastDay = plan.date;
+    return day + '<article class="item"><span class="time">' + escape(plan.time) + "</span><h3>" + escape(plan.name) + "</h3><p>" + escape(plan.location) + "</p><p class='muted'>" + escape(plan.notes) + "</p>" + editButton("plan", plan.id, editable) + "</article>";
+  }).join("");
+  const stays = orderedStays(trip).map(stay => {
+    const map = mapLink(stay);
+    const booking = webLink(stay.url);
+    return '<article class="item"><h3>' + escape(stay.name) + '</h3><p class="time">' + range(stay.start, stay.end) + '</p><p>' + escape(stay.address || stay.coordinates) + '</p><p class="muted">' + escape(stay.notes) + '</p><div class="actions">' +
+      (map ? '<a target="_blank" rel="noopener noreferrer" href="' + escape(map) + '">Open map</a>' : "") +
+      (booking ? '<a target="_blank" rel="noopener noreferrer" href="' + escape(booking) + '">View listing</a>' : "") +
+      editButton("stay", stay.id, editable) + '</div></article>';
+  }).join("");
+  return {plans, stays};
+}
+function editButton(kind, id, editable) {
+  return editable ? '<button class="quiet" data-action="edit-' + kind + '" data-id="' + escape(id) + '">Edit</button>' : "";
+}
+function render() {
+  const trip = current();
+  $("trips").replaceChildren(...trips.map(item => new Option(item.name, item.id, false, item.id === trip?.id)));
+  for (const id of ["trips", "tripActions", "layout"]) $(id).hidden = !trip;
+  $("title").textContent = trip?.name || "Your holidays";
+  $("subtitle").textContent = trip ? [trip.destination, range(trip.start, trip.end)].filter(Boolean).join(" · ") : "Create a trip to start planning.";
+  $("tripNotes").textContent = trip?.notes || "";
+  if (!trip) return;
+  const content = itinerary(trip, true);
+  $("plans").innerHTML = content.plans || '<p class="muted">Add an activity, journey or free time to your itinerary.</p>';
+  $("stays").innerHTML = content.stays || '<p class="muted">Add a stay from a listing link or enter its details yourself.</p>';
+}
+function persist(message) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(trips));
+    localStorage.setItem(storageKey + "-selected", selected || "");
+    $("status").textContent = message;
+  } catch {
+    $("status").textContent = "Browser storage is unavailable. Download your itinerary before closing this page.";
+  }
+  render();
+}
+const field = (name, label, value, type = "text", required = false) =>
+  '<label>' + label + (type === "textarea" ? '<textarea name="' + name + '">' + escape(value) + '</textarea>' :
+  '<input name="' + name + '" type="' + type + '" value="' + escape(value) + '"' + (required ? ' required' : '') + '>') + '</label>';
+function openEditor(kind, id) {
+  const trip = current();
+  const item = id ? (kind === "trip" ? trip : trip[kind + "s"].find(entry => entry.id === id)) : {};
+  editing = {kind, id};
+  $("editorTitle").textContent = (id ? "Edit " : kind === "trip" ? "New " : "Add ") + kind;
+  $("remove").hidden = !id;
+  const name = field("name", kind === "stay" ? "Accommodation name" : "Name", item.name, "text", true);
+  const notes = field("notes", "Notes", item.notes, "textarea");
+  const dates = '<div class="pair">' + field("start", kind === "stay" ? "Check-in" : "Start date", item.start, "date") +
+    field("end", kind === "stay" ? "Check-out" : "End date", item.end, "date") + '</div>';
+  if (kind === "trip") $("fields").innerHTML = name + field("destination", "Destination", item.destination) + dates + notes;
+  if (kind === "plan") $("fields").innerHTML = name + '<div class="pair">' + field("date", "Date", item.date || trip.start, "date", true) +
+    field("time", "Time", item.time, "time") + '</div>' + field("location", "Location", item.location) + notes;
+  if (kind === "stay") $("fields").innerHTML = field("url", "Public listing URL", item.url, "url") +
+    '<div><button type="button" data-action="import" class="quiet">Import listing details</button><p class="import-note" id="importStatus" role="status">Import needs internet. Booking.com, Airbnb, Expedia, Hotels.com, Vrbo and Agoda links are supported where details are available.</p></div>' +
+    name + field("address", "Address or area", item.address) + field("coordinates", "Map coordinates (optional)", item.coordinates) + dates + notes;
+  $("editor").showModal();
+}
+async function importStay(button) {
+  const form = $("form");
+  const notice = $("importStatus");
+  const url = webLink(form.elements.url.value.trim());
+  if (!url) {
+    notice.textContent = "Paste a public listing URL first.";
+    return;
+  }
+  if (location.hostname !== "127.0.0.1") {
+    notice.textContent = "Start the local server to import listing details.";
+    return;
+  }
+  button.disabled = true;
+  notice.textContent = "Looking up the listing…";
+  try {
+    const response = await fetch("/api/listing", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url})});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    if (!notice.isConnected || !$("editor").open || webLink(form.elements.url.value.trim()) !== url) return;
+    for (const key of ["name", "address", "coordinates"]) {
+      if (result[key] && !form.elements[key].value.trim()) form.elements[key].value = result[key];
+    }
+    notice.textContent = result.address || result.coordinates
+      ? "Listing details found. Check them before saving."
+      : "Listing name found. Add an address or area to show its location.";
+  } catch (error) {
+    notice.textContent = error instanceof SyntaxError ? "Start the local server to import listing details." : error.message;
+  } finally { button.disabled = false; }
+}
+$("form").addEventListener("submit", event => {
+  event.preventDefault();
+  const data = Object.fromEntries([...new FormData(event.target)].map(([key, value]) => [key, value.trim()]));
+  if (!data.name) {
+    event.target.elements.name.focus();
+    return;
+  }
+  if (data.start && data.end && data.end < data.start) {
+    const end = event.target.elements.end;
+    end.setCustomValidity("Choose a date on or after the start date.");
+    end.reportValidity();
+    end.setCustomValidity("");
+    return;
+  }
+  const {kind, id} = editing;
+  const trip = current();
+  if (kind === "trip") {
+    if (id) Object.assign(trip, data);
+    else {
+      selected = crypto.randomUUID();
+      trips.push({...data, id:selected, plans:[], stays:[]});
+    }
+  } else {
+    const entries = trip[kind + "s"];
+    if (id) Object.assign(entries.find(entry => entry.id === id), data);
+    else entries.push({...data, id:crypto.randomUUID()});
+  }
+  $("editor").close();
+  persist("Saved on this device.");
+});
+function textItinerary(trip) {
+  const block = lines => lines.filter(Boolean).join("\r\n");
+  return [
+    block([trip.name, trip.destination, range(trip.start, trip.end), trip.notes]),
+    ...orderedPlans(trip).map(plan => block([date(plan.date), [plan.time, plan.name].filter(Boolean).join(" "), plan.location, plan.notes])),
+    ...orderedStays(trip).map(stay => block([stay.name, range(stay.start, stay.end), stay.address || stay.coordinates, stay.notes, mapLink(stay), webLink(stay.url)]))
+  ].join("\r\n\r\n");
+}
+function download(trip) {
+  const {plans, stays} = itinerary(trip, false);
+  const markup = '<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escape(trip.name) + '</title><style>' +
+    document.querySelector("style").textContent + '</style><main class="wrap"><section class="hero"><h1>' + escape(trip.name) +
+    '</h1><p>' + escape([trip.destination, range(trip.start, trip.end)].filter(Boolean).join(" · ")) + '</p><p>' + escape(trip.notes) +
+    '</p></section><div class="layout"><section class="panel"><h2>Day by day</h2>' + (plans || '<p>No plans added.</p>') +
+    '</section><section class="panel"><h2>Where you’re staying</h2>' + (stays || '<p>No stays added.</p>') + '</section></div></main></html>';
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([markup], {type:"text/html;charset=utf-8"}));
+  link.download = (trip.name.replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-+|-+$/g,"") || "holiday") + "-itinerary.html";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+$("trips").addEventListener("change", event => {
+  selected = event.target.value;
+  persist("");
+});
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+  const action = button.dataset.action;
+  const trip = current();
+  if (action.startsWith("new-")) openEditor(action.slice(4));
+  if (action.startsWith("edit-")) openEditor(action.slice(5), button.dataset.id || trip.id);
+  if (action === "close") $("editor").close();
+  if (action === "import") importStay(button);
+  if (action === "print") window.print();
+  if (action === "download") download(trip);
+  if (action === "email") {
+    const body = textItinerary(trip);
+    const uri = "mailto:?subject=" + encodeURIComponent(trip.name + " itinerary") + "&body=";
+    if ((uri + encodeURIComponent(body)).length > 1900) {
+      download(trip);
+      $("status").textContent = "The itinerary was downloaded. Attach it to the email draft.";
+      location.href = uri + encodeURIComponent("I've attached the itinerary for " + trip.name + ".");
+    } else location.href = uri + encodeURIComponent(body);
+  }
+  if (action === "remove" && confirm("Delete this " + editing.kind + "?")) {
+    if (editing.kind === "trip") {
+      trips = trips.filter(item => item.id !== editing.id);
+      selected = trips[0]?.id;
+    } else {
+      const key = editing.kind + "s";
+      trip[key] = trip[key].filter(item => item.id !== editing.id);
+    }
+    $("editor").close();
+    persist("Deleted.");
+  }
+});
+render();
+</script>
+</html>
