@@ -36,14 +36,28 @@
   <div class="layout journey-layout" id="layout" hidden>
     <section class="panel">
       <div class="heading"><h2>Journey timeline</h2><div class="actions">
-        <button data-action="new-plan" class="primary">Add stage</button>
-        <button data-action="new-flight">Add flight</button>
-        <button data-action="new-stay">Add stay</button>
+        <button data-action="choose-add" class="primary">Add</button>
       </div></div>
       <div id="plans" class="stack timeline"></div>
     </section>
   </div>
 </main>
+<dialog id="addChooser" aria-labelledby="addChooserTitle">
+  <form method="dialog">
+    <div class="heading"><h2 id="addChooserTitle">Add to your trip</h2><button class="quiet">Cancel</button></div>
+    <div id="addCategories" class="stack">
+      <button type="button" data-action="choose-travel">Travel</button>
+      <button type="button" data-action="add-activity">Activity</button>
+      <button type="button" data-action="add-stay">Stay</button>
+      <button type="button" data-action="add-other">Other</button>
+    </div>
+    <div id="addTravel" class="stack" hidden>
+      <button type="button" data-action="add-flight">Flight</button>
+      <button type="button" data-action="add-transport">Train, drive or other transport</button>
+      <button type="button" data-action="choose-add">Back</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="editor"><form id="form"><div class="heading"><h2 id="editorTitle"></h2><button type="button" data-action="close" class="quiet">Cancel</button></div><div id="fields" class="stack"></div><p id="editorError" class="editor-error" role="alert" hidden></p><div class="actions"><button class="primary" type="submit">Save</button><button id="remove" type="button" data-action="remove" hidden>Delete</button></div></form></dialog>
 <script>
 "use strict";
@@ -176,8 +190,9 @@ function webLink(value) {
 const mapLink = stay => stay.coordinates || stay.address ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(stay.coordinates || stay.address) : "";
 const date = value => value ? new Intl.DateTimeFormat("en-GB", {dateStyle:"full", timeZone:"UTC"}).format(new Date(value + "T00:00:00Z")) : "";
 const range = (start, end) => [start, end].filter(Boolean).map(date).join(" – ");
-const stageTypes = ["Activity", "Drive", "Train", "Bus or coach", "Taxi or rideshare",
-  "Walk", "Ferry", "Airport or station", "Parking", "Other"];
+const travelTypes = ["Drive", "Train", "Bus or coach", "Taxi or rideshare",
+  "Walk", "Ferry", "Airport or station", "Parking", "Other transport"];
+const stageTypes = ["Activity", ...travelTypes, "Other"];
 const locationLine = (from, to) => from && to ? from + " → " + to : from || to || "";
 
 function journeyStages(trip) {
@@ -236,10 +251,12 @@ function itinerary(trip, editable) {
   let lastDay;
   return journeyStages(trip).map(stage => {
     const day = stage.date || "";
-    const addHeading = lastDay !== day;
-    lastDay = day;
+    const group = day || (stage.kind === "home" ? stage.label : "unscheduled");
+    const addHeading = lastDay !== group;
+    lastDay = group;
     const heading = addHeading
-      ? '<h3 class="date">' + (day ? date(day) : stage.kind === "home" ? "Before you leave" : "Date to confirm") + '</h3>'
+      ? '<h3 class="date">' + (day ? date(day) : stage.label === "Start" ? "Trip start" :
+        stage.label === "Finish" ? "Trip finish" : "Unscheduled") + '</h3>'
       : "";
     const links = (stage.links || []).filter(([url]) => url).map(([url, label]) =>
       '<a target="_blank" rel="noopener noreferrer" href="' + escape(url) + '">' + label + '</a>').join("");
@@ -365,34 +382,46 @@ function refreshSuggestions(input) {
 const field = (name, label, value, type = "text", required = false) =>
   '<label>' + label + (type === "textarea" ? '<textarea name="' + name + '">' + escape(value) + '</textarea>' :
   '<input name="' + name + '" type="' + type + '" value="' + escape(value) + '"' + (required ? ' required' : '') + (locationFields.has(name) ? ' list="' + name + '-suggestions" autocomplete="off"' : '') + '>') + '</label>';
-function openEditor(kind, id, capture = null) {
+function openEditor(kind, id, capture = null, category = "") {
   const trip = current();
   const existing = id ? (kind === "trip" ? trip : (trip[kind + "s"] || []).find(entry => entry.id === id)) : null;
   const item = capture?.source === "booking" ? combineBookingCapture(existing, capture) : (existing || capture || {});
   editing = {kind, id, capture};
-  $("editorTitle").textContent = (id ? "Edit " : kind === "trip" ? "New " : "Add ") + (kind === "plan" ? "stage" : kind);
+  const label = kind === "plan" ? category || "stage" : kind;
+  $("editorTitle").textContent = (id ? "Edit " : kind === "trip" ? "New " : "Add ") + label;
   $("remove").hidden = !id || Boolean(capture);
   editorError("");
   const name = field("name", kind === "stay" ? "Accommodation name" : "Name", item.name, "text", true);
   const notes = field("notes", "Notes included in shared itineraries", item.notes, "textarea");
-  const booking = field("reference", "Booking reference (private)", item.reference) +
-    field("bookingNotes", "Confirmation details (private)", item.bookingNotes, "textarea");
-  const dates = '<div class="pair">' + field("start", kind === "stay" ? "Check-in" : "Start date", item.start, "date") +
+  const booking = '<details class="cover-field"' +
+    (item.reference || item.bookingNotes ? " open" : "") + '><summary>Booking details (optional and private)</summary>' +
+    field("reference", "Booking reference", item.reference) +
+    field("bookingNotes", "Confirmation details", item.bookingNotes, "textarea") + '</details>';
+  const dates = '<div class="pair">' + field("start", kind === "stay" ? "Check-in" : "Start date", item.start, "date", kind === "trip") +
     field("end", kind === "stay" ? "Check-out" : "End date", item.end, "date") + '</div>';
-  if (kind === "trip") $("fields").innerHTML = name + field("destination", "Destination", item.destination) + dates +
+  if (kind === "trip") $("fields").innerHTML = dates + name + field("destination", "Destination", item.destination) +
     '<div class="pair">' + field("home", "Home location (private)", item.home) +
     field("homeTime", "Leave home at", item.homeTime, "time") + '</div>' +
     '<label><span><input type="checkbox" name="returnHome" style="width:auto"' + (item.returnHome === "on" ? " checked" : "") +
     '> Show return home on the trip end date</span></label>' + coverFields(item) + notes;
-  if (kind === "plan") $("fields").innerHTML =
-    '<label>Stage type<select name="stageType">' + stageTypes.map(type =>
-      '<option' + (type === item.stageType ? " selected" : "") + '>' + type + '</option>').join("") +
-    '</select></label>' + name + '<div class="pair">' + field("date", "Date", item.date || trip.start, "date", true) +
-    field("time", "Start / departure time", item.time, "time") + '</div>' +
-    '<div class="pair">' + field("origin", "From", item.origin) + field("arrivalPlace", "To", item.arrivalPlace) + '</div>' +
-    field("location", "Location or meeting point", item.location) +
-    '<div class="pair">' + field("arrivalDate", "Arrival date", item.arrivalDate, "date") +
-    field("arrivalTime", "Arrival time", item.arrivalTime, "time") + '</div>' + notes + booking;
+  if (kind === "plan") {
+    const types = category === "travel" ? travelTypes : stageTypes;
+    const type = category === "activity" ? "Activity" : category === "other" ? "Other" : item.stageType;
+    const showRoute = category === "travel" || travelTypes.includes(type) || item.origin || item.arrivalPlace || item.arrivalDate || item.arrivalTime;
+    const typeField = category === "activity" || category === "other"
+      ? '<input type="hidden" name="stageType" value="' + type + '">'
+      : '<label>' + (category === "travel" ? "Travel mode" : "Stage type") + '<select name="stageType">' +
+        types.map(value => '<option' + (value === type ? " selected" : "") + '>' + value + '</option>').join("") + '</select></label>';
+    const route = '<div class="pair">' + field("origin", "From", item.origin) + field("arrivalPlace", "To", item.arrivalPlace) + '</div>' +
+      '<div class="pair">' + field("arrivalDate", "Arrival date", item.arrivalDate, "date") +
+      field("arrivalTime", "Arrival time", item.arrivalTime, "time") + '</div>';
+    $("fields").innerHTML = typeField + name + '<div class="pair">' +
+      field("date", "Date", item.date || trip.start, "date", true) +
+      field("time", showRoute ? "Departure time" : "Time", item.time, "time") + '</div>' +
+      field("location", "Location or meeting point", item.location) +
+      (showRoute ? route : '<details class="cover-field"><summary>Add route or arrival details</summary>' + route + '</details>') +
+      notes + booking;
+  }
   if (kind === "flight") $("fields").innerHTML =
     field("name", "Flight number", item.name, "text", true) + field("airline", "Airline", item.airline) +
     field("airportFrom", "Departure airport", item.airportFrom, "text", true) +
@@ -630,7 +659,22 @@ document.addEventListener("click", event => {
     $("status").textContent = "";
     render();
   }
-  if (action.startsWith("new-")) openEditor(action.slice(4));
+  if (action === "choose-add" || action === "choose-travel") {
+    const travel = action === "choose-travel";
+    $("addChooserTitle").textContent = travel ? "Add travel" : "Add to your trip";
+    $("addCategories").hidden = travel;
+    $("addTravel").hidden = !travel;
+    if (!$("addChooser").open) $("addChooser").showModal();
+    else $(travel ? "addTravel" : "addCategories").querySelector("button").focus();
+  }
+  const choices = {"add-activity": ["plan", "activity"], "add-other": ["plan", "other"],
+    "add-transport": ["plan", "travel"], "add-flight": ["flight", ""], "add-stay": ["stay", ""]};
+  if (Object.hasOwn(choices, action)) {
+    const [kind, category] = choices[action];
+    $("addChooser").close();
+    openEditor(kind, null, null, category);
+  }
+  if (action === "new-trip") openEditor("trip");
   if (action.startsWith("edit-")) openEditor(action.slice(5), button.dataset.id || trip.id);
   if (action === "close" && !saving) $("editor").close();
   if (action === "import") importStay(button);
