@@ -34,6 +34,14 @@ In **New trip** or **Edit trip**, enter a destination and use **Find a photo on 
 
 Existing trips, activities, flight entries and accommodation continue to open in the new layout.
 
+## Import a Flighty flight and map a journey
+
+In **Add → Travel → Flight**, expand **Paste a Flighty export**, paste the Flighty share text, and select **Use flight details**. Review the airport codes, local departure and arrival times and dates before saving. UK-style dates are read as day/month/year. If the arrival date is ambiguous, the form leaves it blank. Statuses reflect the pasted export. The Flighty updates link stays in your local planner.
+
+For ground transport, enter **From** and **To** as place names. Expand **Exact route addresses** to add street, town, region, postcode and country for each endpoint. Select **Open route map** on the timeline to open directions in Google Maps. Shared itineraries use the From and To names and omit the exact address fields. Avoid entering a private address in the shared place-name fields.
+
+For flights, enter each airport's three-letter code or select a suggestion that includes it. **Open flight map** shows the route between the airports on Great Circle Mapper. Map links open online. The itinerary and saved addresses remain available offline.
+
 ## Import accommodation
 
 Paste a public listing URL into **Add → Stay**, then click **Import listing details**. When the listing exposes the data, the planner copies the name, address and coordinates into the form. Review the result before saving.
