@@ -68,6 +68,129 @@ function readListing() {
   return {name: name.slice(0, 300), address: address.slice(0, 600), coordinates};
 }
 
+// Read visible reservation fields from an already opened Booking.com page.
+function readBooking() {
+  const clean = value => (value || "").replace(/[ \t\u00a0]+/g, " ").trim();
+  const visible = element => element?.getClientRects().length ? element.innerText || "" : "";
+  const pick = selectors => {
+    for (const selector of selectors) {
+      const value = clean(visible(document.querySelector(selector)));
+      if (value) return value;
+    }
+    return "";
+  };
+  if (/javascript is disabled|access denied|are you a robot|just a moment/i.test(document.title)) return null;
+  const content = (visible(document.querySelector("main")) || visible(document.body)).slice(0, 100_000);
+  const findLine = label => content.match(new RegExp("(?:^|\\n)[ \\t]*(?:" + label +
+    ")[ \\t]*:?[ \\t]*(?:\\r?\\n[ \\t]*)?([^\\r\\n]+)", "i"))?.[1] || "";
+  const name = pick(['[data-testid="property-name"]', '[data-testid="property_name"]',
+    '[data-testid="hotel-name"]', '[data-testid="accommodation-name"]']);
+  const address = pick(['[data-testid="property-address"]', '[data-testid="property_address"]',
+    '[data-testid="hotel-address"]', '.hp_address_subtitle']);
+  const rawReference = pick(['[data-testid="booking-reference-number"]',
+    '[data-testid="confirmation-number"]', '[data-testid="booking-number"]']) ||
+    findLine("confirmation number|booking number|booking reference");
+  const reference = clean(rawReference).replace(/^(?:confirmation number|booking number|booking reference)\s*:?\s*/i, "")
+    .split(/\b(?:booking\s+)?pin\b/i)[0].trim();
+  const safeReference = /^[a-z0-9][a-z0-9 .-]{3,29}$/i.test(reference) && /\d/.test(reference) ? reference : "";
+
+  function dateFields(label, selectors) {
+    const node = document.querySelector(selectors);
+    const text = clean(visible(node)) || clean(findLine(label));
+    const datetime = node?.getAttribute("datetime") || node?.querySelector("time[datetime]")?.getAttribute("datetime") || "";
+    const iso = (datetime || text).match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+    const named = text.match(/\b(\d{1,2})\s+([a-z]{3,9})\.?,?\s+(\d{4})\b/i);
+    const months = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+    let date = "";
+    if (iso) date = iso[0];
+    if (!date && named) {
+      const month = months.indexOf(named[2].slice(0, 3).toLowerCase()) + 1;
+      if (month) date = named[3] + "-" + String(month).padStart(2, "0") + "-" + named[1].padStart(2, "0");
+    }
+    if (date) {
+      const checked = new Date(date + "T00:00:00Z");
+      if (!Number.isFinite(checked.getTime()) || checked.toISOString().slice(0, 10) !== date) date = "";
+    }
+    const clockPattern = /(?:^|T|\b)([01]?\d|2[0-3]):([0-5]\d)\s*(a\.?m\.?|p\.?m\.?)?/i;
+    const clock = datetime.match(clockPattern) || text.match(clockPattern);
+    let time = "";
+    if (clock) {
+      const hour = Number(clock[1]);
+      const period = clock[3]?.toLowerCase()[0];
+      if (!period || (hour >= 1 && hour <= 12)) {
+        time = String(period ? hour % 12 + (period === "p" ? 12 : 0) : hour).padStart(2, "0") + ":" + clock[2];
+      }
+    }
+    return {date, time};
+  }
+
+  const start = dateFields("check[ -]?in", '[data-testid="check-in-date"], [data-testid="checkin-date"]');
+  const end = dateFields("check[ -]?out", '[data-testid="check-out-date"], [data-testid="checkout-date"]');
+  const messages = [...document.querySelectorAll(
+    '[data-testid="host-message"], [data-testid="property-message"], ' +
+    '[data-testid="incoming-message"][data-sender="property"], [data-testid="incoming-message"][data-sender="host"]'
+  )].map(visible).filter(Boolean);
+  // Highlighted text supports conversations whose layout does not identify the sender.
+  const selected = window.getSelection()?.toString().trim();
+  const sensitiveLine = /^\s*(?:booking\s+)?(?:pin(?:\s+code)?|security\s+code|cvv|cvc|card\s+number|payment\s+card)\b.*$/gim;
+  const notes = [...new Set(selected ? [selected] : messages)]
+    .map(message => message.replace(sensitiveLine, "").trim()).filter(Boolean).join("\n\n").slice(0, 16_000);
+  if (![name, address, safeReference, start.date, end.date, notes].some(Boolean)) return null;
+  return {
+    source: "booking",
+    name: name.slice(0, 300), address: address.slice(0, 600), reference: safeReference,
+    start: start.date, end: end.date, checkInTime: start.time, checkOutTime: end.time,
+    bookingNotes: notes,
+  };
+}
+
+function isBookingDetails(url) {
+  return (url.hostname === "booking.com" || url.hostname.endsWith(".booking.com")) &&
+    /(?:^|\/)(?:confirmation|my[-_]?reservations|reservations|bookings|my[-_]?bookings|messaging|messages|inbox)(?:[./_-]|$)/i.test(url.pathname);
+}
+
+async function sendPrivateCapture(result, tabId) {
+  const now = Date.now();
+  const records = await chrome.storage.session.get(null);
+  const expired = Object.keys(records).filter(key => key.startsWith("stay-") && records[key].expires <= now);
+  if (expired.length) await chrome.storage.session.remove(expired);
+  const token = crypto.randomUUID();
+  const key = "stay-" + token;
+  const url = planner + "#booking=" + token;
+  await chrome.storage.session.set({[key]: {result, expires: now + 120_000}});
+  try {
+    await chrome.tabs.create({url, openerTabId: tabId});
+  } catch (error) {
+    await chrome.storage.session.remove(key);
+    throw error;
+  }
+}
+
+const taking = new Set();
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.action !== "take-booking" || typeof message.token !== "string" ||
+      !/^[0-9a-f-]{36}$/i.test(message.token) || sender.frameId !== 0 ||
+      (sender.url !== planner && sender.url !== planner + "#booking=" + message.token)) return;
+  const key = "stay-" + message.token;
+  if (taking.has(key)) {
+    respond(null);
+    return;
+  }
+  taking.add(key);
+  (async () => {
+    try {
+      const saved = (await chrome.storage.session.get(key))[key];
+      await chrome.storage.session.remove(key);
+      respond(saved?.expires > Date.now() ? saved.result : null);
+    } catch {
+      respond(null);
+    } finally {
+      taking.delete(key);
+    }
+  })();
+  return true;
+});
+
 async function setStatus(tabId, badge, description) {
   await chrome.action.setBadgeText({tabId, text: badge});
   await chrome.action.setTitle({tabId, title: description});
@@ -80,9 +203,19 @@ chrome.action.onClicked.addListener(async tab => {
       await setStatus(tab.id, "!", "Open a Booking.com, Airbnb, Expedia, Hotels.com, Vrbo or Agoda listing first.");
       return;
     }
-    const [{result}] = await chrome.scripting.executeScript({target: {tabId: tab.id}, func: readListing});
+    const privatePage = isBookingDetails(url);
+    const [{result}] = await chrome.scripting.executeScript({
+      target: {tabId: tab.id}, func: privatePage ? readBooking : readListing,
+    });
     if (!result) {
-      await setStatus(tab.id, "!", "Listing details unavailable. Wait for the full listing to load and try again.");
+      await setStatus(tab.id, "!", privatePage
+        ? "No booking details found. Open the confirmation or highlight the host message and click again."
+        : "Listing details unavailable. Wait for the full listing to load and try again.");
+      return;
+    }
+    if (privatePage) {
+      await sendPrivateCapture(result, tab.id);
+      await setStatus(tab.id, "", title);
       return;
     }
     // Keep the property path and omit booking dates, tracking and account query parameters.
