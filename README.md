@@ -57,6 +57,15 @@ The included Chrome extension reads the open listing and opens **Add stay** in H
 
 The extension copies the property link without its query parameters, plus the name, address and coordinates where available. Some providers only publish an approximate location. If the extension shows **!**, hover over its icon for details. This extension is for Chrome. On Safari, use **Paste listing details**.
 
+## Capture a confirmed Booking.com stay or host message
+
+1. In Chrome, open `chrome://extensions` and click **Reload** on the unpacked Holiday Planner extension after updating the repo.
+2. Sign in to Booking.com in Chrome and open the individual confirmation or message conversation. For a message, highlight just the host text you want to save if the extension cannot identify it automatically.
+3. Click the capture icon. The planner opens a review form with any booking reference, check-in and check-out details or host text it found on the page. Choose **New stay** or select an existing stay to add to.
+4. Check the fields, remove any sensitive information you don't need and click **Save**.
+
+The extension works from the page you open. It does not fetch your inbox or save changes to Booking.com. It does not import the account-page link. Booking references and host notes go into the private fields and are left out of shared itineraries. Page layouts and languages vary, so missing details may need to be selected or pasted manually.
+
 ## Share an itinerary
 
 - **Email itinerary** opens a draft in your default email app. For longer itineraries, attach the HTML file the planner downloads.

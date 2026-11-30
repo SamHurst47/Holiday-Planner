@@ -1,16 +1,28 @@
 {
   "manifest_version": 3,
   "name": "Holiday Planner – Capture stay",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Capture the open accommodation listing and review it in your local Holiday Planner.",
   "permissions": [
     "activeTab",
-    "scripting"
+    "scripting",
+    "storage"
   ],
   "background": {
     "service_worker": "capture.js"
   },
   "action": {
     "default_title": "Capture stay in Holiday Planner"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "booking-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }

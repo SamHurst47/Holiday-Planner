@@ -58,6 +58,38 @@ let saving = false;
 let viewingTrip = false;
 let capturedStay = readStayCapture();
 
+window.addEventListener("message", event => {
+  const message = event.data;
+  if (!localServer || event.source !== window || event.origin !== location.origin ||
+      message?.action !== "holiday-planner-booking" || typeof message.token !== "string" ||
+      location.hash !== "#booking=" + message.token) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  capturedStay = normalizeBookingCapture(message.capture);
+  if (!capturedStay) {
+    $("status").textContent = "Could not read those booking details. Reload the Chrome extension and capture them again.";
+    return;
+  }
+  render();
+  if (!$("editor").open) reviewCapture();
+});
+
+function normalizeBookingCapture(data) {
+  if (!data || data.source !== "booking") return null;
+  const field = (key, max) => typeof data[key] === "string" ? data[key].trim().slice(0, max) : "";
+  const dateField = key => {
+    const value = field(key, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+  };
+  const timeField = key => {
+    const value = field(key, 5);
+    return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : "";
+  };
+  const capture = {name:field("name", 300), address:field("address", 600), reference:field("reference", 30),
+    start:dateField("start"), end:dateField("end"), checkInTime:timeField("checkInTime"),
+    checkOutTime:timeField("checkOutTime"), bookingNotes:field("bookingNotes", 16_000)};
+  return Object.values(capture).some(Boolean) ? {...capture, source:"booking"} : null;
+}
+
 function readStayCapture() {
   const hash = location.hash;
   if (!localServer || !hash.startsWith("#stay=")) return null;
@@ -86,7 +118,8 @@ function reviewCapture() {
   render();
   openEditor("stay", null, capturedStay);
   $("importStatus").textContent = "Captured for " + current().name +
-    ". Check the name and " + (capturedStay.address ? "address before saving." : "add an address or area before saving.") +
+    (capturedStay.source === "booking" ? ". Choose a stay and check the private fields before saving."
+      : ". Check the name and " + (capturedStay.address ? "address before saving." : "add an address or area before saving.")) +
     " Cancel to choose a different trip.";
 }
 
@@ -249,7 +282,7 @@ function render() {
   $("stayCapture").hidden = !capturedStay;
   $("stayCapture").querySelector('[data-action="review-capture"]').disabled = !trip || revision === undefined;
   if (capturedStay) {
-    $("captureSummary").textContent = capturedStay.name + (trip
+    $("captureSummary").textContent = (capturedStay.name || "Booking.com details") + (trip
       ? " · Review for " + trip.name
       : " · Create a trip first to save this stay.");
   }
@@ -334,10 +367,11 @@ const field = (name, label, value, type = "text", required = false) =>
   '<input name="' + name + '" type="' + type + '" value="' + escape(value) + '"' + (required ? ' required' : '') + (locationFields.has(name) ? ' list="' + name + '-suggestions" autocomplete="off"' : '') + '>') + '</label>';
 function openEditor(kind, id, capture = null) {
   const trip = current();
-  const item = id ? (kind === "trip" ? trip : (trip[kind + "s"] || []).find(entry => entry.id === id)) : (capture || {});
+  const existing = id ? (kind === "trip" ? trip : (trip[kind + "s"] || []).find(entry => entry.id === id)) : null;
+  const item = capture?.source === "booking" ? combineBookingCapture(existing, capture) : (existing || capture || {});
   editing = {kind, id, capture};
   $("editorTitle").textContent = (id ? "Edit " : kind === "trip" ? "New " : "Add ") + (kind === "plan" ? "stage" : kind);
-  $("remove").hidden = !id;
+  $("remove").hidden = !id || Boolean(capture);
   editorError("");
   const name = field("name", kind === "stay" ? "Accommodation name" : "Name", item.name, "text", true);
   const notes = field("notes", "Notes included in shared itineraries", item.notes, "textarea");
@@ -367,7 +401,9 @@ function openEditor(kind, id, capture = null) {
     field("airportTo", "Arrival airport", item.airportTo, "text", true) +
     '<div class="pair">' + field("arrivalDate", "Arrival date", item.arrivalDate, "date", true) +
     field("arrivalTime", "Arrival local time", item.arrivalTime, "time", true) + '</div>' + notes + booking;
-  if (kind === "stay") $("fields").innerHTML = field("url", "Public listing URL", item.url, "url") +
+  if (kind === "stay") $("fields").innerHTML =
+    (capture?.source === "booking" ? bookingTarget(trip, id) : "") +
+    field("url", "Public listing URL", item.url, "url") +
     '<div><button type="button" data-action="import" class="quiet">Import listing details</button><p class="import-note" id="importStatus" role="status">Import needs internet. Booking.com, Airbnb, Expedia, Hotels.com, Vrbo and Agoda links are supported where details are available.</p><a id="openListing" target="_blank" rel="noopener noreferrer" hidden>Open listing</a>' +
     '<details class="paste-listing"><summary>Paste listing details</summary><label for="listingText">Paste the name on the first line and the address below it</label><textarea id="listingText"></textarea><button type="button" data-action="apply-listing" class="quiet">Use pasted details</button></details></div>' +
     name + field("address", "Address or area", item.address) + field("coordinates", "Map coordinates (optional)", item.coordinates) + dates +
@@ -394,8 +430,31 @@ function openEditor(kind, id, capture = null) {
     const url = $("form").elements.url;
     url.addEventListener("input", updateListingLink);
     updateListingLink();
+    $("bookingTarget")?.addEventListener("change", event => {
+      const target = event.target.value || null;
+      $("editor").close();
+      openEditor("stay", target, capture);
+      $("importStatus").textContent = "Check the imported fields before saving.";
+    });
   }
   $("editor").showModal();
+}
+function combineBookingCapture(existing, capture) {
+  const combined = {...existing};
+  for (const key of ["name", "address", "reference", "start", "end", "checkInTime", "checkOutTime"]) {
+    if (!combined[key]) combined[key] = capture[key];
+  }
+  if (capture.bookingNotes && !combined.bookingNotes?.includes(capture.bookingNotes)) {
+    combined.bookingNotes = [combined.bookingNotes, capture.bookingNotes].filter(Boolean).join("\n\n");
+  }
+  return combined;
+}
+function bookingTarget(trip, id) {
+  const options = trip.stays.map(stay => '<option value="' + escape(stay.id) + '"' +
+    (id === stay.id ? " selected" : "") + '>' +
+    escape([stay.name, stay.start].filter(Boolean).join(" · ")) + '</option>').join("");
+  return '<label>Save booking details to<select id="bookingTarget">' +
+    '<option value="">New stay</option>' + options + '</select></label>';
 }
 function coverFields(trip) {
   return '<fieldset class="cover-field"><legend>Trip cover photo</legend>' +
