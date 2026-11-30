@@ -83,8 +83,49 @@ function readBooking() {
   const content = (visible(document.querySelector("main")) || visible(document.body)).slice(0, 100_000);
   const findLine = label => content.match(new RegExp("(?:^|\\n)[ \\t]*(?:" + label +
     ")[ \\t]*:?[ \\t]*(?:\\r?\\n[ \\t]*)?([^\\r\\n]+)", "i"))?.[1] || "";
-  const name = pick(['[data-testid="property-name"]', '[data-testid="property_name"]',
-    '[data-testid="hotel-name"]', '[data-testid="accommodation-name"]']);
+  const name = propertyName();
+
+  function propertyName() {
+    const nameSelectors = [
+      '[data-testid="property-name"]', '[data-testid="property_name"]',
+      '[data-testid="hotel-name"]', '[data-testid="hotel_name"]',
+      '[data-testid="accommodation-name"]', '[data-testid="property-title"]',
+      '#hotel_name', '#hotelName', '.hotel-name', '.hotel_name',
+      '[itemtype$="/Hotel"] [itemprop="name"]',
+      '[itemtype$="/LodgingBusiness"] [itemprop="name"]',
+      '[itemtype$="/VacationRental"] [itemprop="name"]',
+    ];
+    const candidate = value => {
+      const text = clean(value).replace(/\s+/g, " ");
+      if (text.length < 2 || text.length > 300 || !/\p{L}/u.test(text)) return "";
+      if (/^(?:(?:view|see|open|visit|go to|show|contact|message|manage|directions to|about|photos? of|check availability|read more)\b|(?:check[ -]?(?:in|out)|confirmation|booking number|pin code|guest name|your details)\b)/i.test(text)) return "";
+      if (/^(?:(?:your |this )?(?:booking|reservation|stay|property|accommodation)(?: (?:details|confirmation|confirmed))?|booking\.com|booked|confirmed|hotel|apartment|photo|image|map|policies|location|address)$/i.test(text)) return "";
+      return text;
+    };
+
+    for (const selector of nameSelectors) {
+      for (const element of document.querySelectorAll(selector)) {
+        const found = candidate(visible(element));
+        if (found) return found;
+      }
+    }
+
+    // Confirmation pages often link the apartment name back to its public listing.
+    for (const link of document.querySelectorAll('main a[href*="/hotel/"], a[href*="/hotel/"]')) {
+      if (!URL.canParse(link.href)) continue;
+      const url = new URL(link.href);
+      if (url.protocol !== "https:" || !/^(?:.+\.)?booking\.com$/i.test(url.hostname) ||
+          !/^\/hotel\/[^/]+\/[^/]+/i.test(url.pathname) || !link.getClientRects().length) continue;
+      for (const value of [visible(link), link.getAttribute("aria-label"), link.getAttribute("title")]) {
+        const found = candidate(value);
+        if (found) return found;
+      }
+    }
+
+    const label = content.match(/(?:^|\n)[ \t]*(?:property(?: name)?|accommodation(?: name)?|hotel name)[ \t]*(?::[ \t]*|\r?\n[ \t]*)([^\r\n]+)/i)?.[1];
+    return candidate(label) ||
+      candidate(document.title.match(/^(?:(?:your )?(?:booking|reservation|stay)|booking confirmation)\s+(?:at|for)\s+(.+?)(?:\s+[-|–]\s+Booking\.com)?$/i)?.[1]);
+  }
   const address = pick(['[data-testid="property-address"]', '[data-testid="property_address"]',
     '[data-testid="hotel-address"]', '.hp_address_subtitle']);
   const rawReference = pick(['[data-testid="booking-reference-number"]',
